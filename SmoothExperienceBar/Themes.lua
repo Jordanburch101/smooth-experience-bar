@@ -762,20 +762,29 @@ Themes.Register("void", {
 Themes.standing = "standing"
 Themes.standingName = "Standing Colours"
 
+-- Renown's colour index after the eight standings: the game's blue for renown factions.
+Themes.RENOWN = 9
+
 local STANDING_FALLBACK = {
     { 0.80, 0.30, 0.22 }, { 0.80, 0.30, 0.22 }, { 0.75, 0.27, 0.00 }, { 0.90, 0.70, 0.00 },
     { 0.00, 0.60, 0.10 }, { 0.00, 0.60, 0.10 }, { 0.00, 0.60, 0.10 }, { 0.00, 0.60, 0.10 },
+    { 0.00, 0.75, 0.95 },
 }
 local standingThemes = {}
 
 local function Reaction(reaction)
-    return math.min(8, math.max(1, floor(tonumber(reaction) or 4)))
+    return math.min(Themes.RENOWN, math.max(1, floor(tonumber(reaction) or 4)))
 end
 
--- The game's colour for a standing, reaction 1 (Hated) to 8 (Exalted): { r, g, b }.
+-- The game's colour for a standing, reaction 1 (Hated) to 8 (Exalted), or Themes.RENOWN: { r, g, b }.
 function Themes.StandingColor(reaction)
     reaction = Reaction(reaction)
-    local gc = FACTION_BAR_COLORS and FACTION_BAR_COLORS[reaction]
+    local gc
+    if reaction == Themes.RENOWN then
+        gc = BLUE_FONT_COLOR
+    else
+        gc = FACTION_BAR_COLORS and FACTION_BAR_COLORS[reaction]
+    end
     return gc and gc.r and { gc.r, gc.g, gc.b } or STANDING_FALLBACK[reaction]
 end
 

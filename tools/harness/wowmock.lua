@@ -722,6 +722,39 @@ C_AddOns = {
 -- currentStanding, factionID }), or nil with none watched.
 C_Reputation = {}
 function C_Reputation.GetWatchedFactionData() return __watchedFaction end
+
+-- Renown and friendships, as the modern client (Forever and Retail) has them. __renown[factionID] is
+-- GetMajorFactionData's table ({ renownLevel, renownReputationEarned, renownLevelThreshold }, plus max
+-- for HasMaximumRenown); __friendships[factionID] is GetFriendshipReputation's ({ friendshipFactionID,
+-- standing, reactionThreshold, nextThreshold, reaction }, plus ranks = { currentLevel, maxLevel }).
+__renown, __friendships = {}, {}
+local function FactionID(id, api)
+    assert(type(id) == "number", api .. ": factionID must be a number")
+    return id
+end
+function C_Reputation.IsMajorFaction(id) return __renown[FactionID(id, "IsMajorFaction")] ~= nil end
+C_MajorFactions = {}
+function C_MajorFactions.GetMajorFactionData(id) return __renown[FactionID(id, "GetMajorFactionData")] end
+function C_MajorFactions.HasMaximumRenown(id)
+    local d = __renown[FactionID(id, "HasMaximumRenown")]
+    return d ~= nil and d.max == true
+end
+C_GossipInfo = {}
+-- Every faction has an answer: friendshipFactionID 0 for those that are not friendships.
+function C_GossipInfo.GetFriendshipReputation(id)
+    return __friendships[FactionID(id, "GetFriendshipReputation")]
+        or { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
+             reactionThreshold = 0, reversedColor = false }
+end
+function C_GossipInfo.GetFriendshipReputationRanks(friendshipID)
+    FactionID(friendshipID, "GetFriendshipReputationRanks")
+    for _, f in pairs(__friendships) do
+        if f.friendshipFactionID == friendshipID then return f.ranks end
+    end
+    return { currentLevel = 0, maxLevel = 0 }
+end
+RENOWN_LEVEL_LABEL = "Renown %d"
+BLUE_FONT_COLOR = { r = 0, g = 0.749, b = 0.953 }
 local function FactionColor(r, g, b) return { r = r, g = g, b = b } end
 FACTION_BAR_COLORS = {
     FactionColor(0.8, 0.3, 0.22), FactionColor(0.8, 0.3, 0.22), FactionColor(0.75, 0.27, 0),

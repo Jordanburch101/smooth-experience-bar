@@ -11,7 +11,7 @@ A lightweight standalone take on the
 [Luxthos Experience Bar](https://wago.io/LuxthosExperienceBar) WeakAura, with quest and rested XP, session
 stats and optional themes. No WeakAuras required.
 
-Works on **WoW Classic Era**, **TBC Anniversary** and **WoW Forever**.
+Works on **Retail**, **WoW Classic Era**, **TBC Anniversary** and **WoW Forever**.
 
 ![Quest turn-in in three steps: completed quest XP waiting in orange, the liquid taking it in, and all of it banked](branding/gallery/turn-in.png)
 
@@ -24,8 +24,9 @@ Works on **WoW Classic Era**, **TBC Anniversary** and **WoW Forever**.
 - **Session stats:** time this level, time this session, XP per hour and an estimated time to level.
 - **Max level:** hide the bar, or keep it as a full bar showing total time played.
 - **Reputation:** the liquid inside the game's reputation bar for the faction you watch, in the game's
-  colour for your standing or any theme, with its own text and tooltip. The separate bar can track it
-  too, always or once you reach max level.
+  colour for your standing or any theme, with its own text and tooltip. Renown factions show their
+  level in blue and friendships their rank. The separate bar can track it too, always or once you reach
+  max level.
 
 ![The liquid filling the game's own reputation bar, pouring through Neutral in yellow and on into Friendly's green](branding/gallery/reputation.webp)
 

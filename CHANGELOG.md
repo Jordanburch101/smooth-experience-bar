@@ -6,6 +6,16 @@ is none. Write for players: what they can now do or see, and what was
 broken and now works. Leave out internal changes. Sections are
 `### New` and `### Fixed`; skip one that would be empty.
 
+## 1.10.0
+
+### New
+- **Retail**: Smooth Experience Bar now works on retail World of Warcraft
+  (Midnight).
+- **Renown and Friendships**: the reputation bar shows a renown faction's
+  level and progress in the game's blue, and a friendship's rank (a Delve
+  companion's level, say) and progress in green, instead of a standing that
+  does not apply to them.
+
 ## 1.9.0
 
 ### New

@@ -29,6 +29,7 @@ A lightweight standalone take on the Luxthos Experience Bar WeakAura, with quest
 
 *   **Default Reputation Bar:** the liquid fills the game's own reputation bar while you watch a faction (tick Show as Experience Bar for one in the Reputation panel)
 *   **Standing colours:** the game's colour for your standing, from red at Hated to green from Friendly, or any of the themes
+*   **Renown and friendships:** a renown faction shows its level and progress in blue, a friendship its rank (a Delve companion's level, say) in green
 *   **New standings:** the bar pours to its end, then flashes into the new standing's colour
 *   Pick what shows on its left, in the middle and on its right: faction, standing, reputation, percentage, what is left to the next standing, or this session's gains
 *   Hover it for your standing, reputation, what is left to the next standing and to Exalted, and this session's gains and reputation per hour
@@ -76,6 +77,7 @@ The default theme matches the original WeakAura. 24 optional themes are included
 
 ## Supported Versions
 
+*   Retail (Midnight)
 *   WoW Classic Era
 *   TBC Anniversary
 *   WoW Forever

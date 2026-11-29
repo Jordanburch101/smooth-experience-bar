@@ -44,9 +44,55 @@ end
 
 local sim -- the previewed faction while /seb test rep runs
 
--- The watched faction: { id, name, reaction, value (into its standing), span (of the standing),
--- total (its overall reputation, for this session's gains), capped (nothing more to earn) }. nil
--- with none watched, false while the client keeps its values secret.
+-- The modern client's other kinds of faction, as its reputation panel tells them apart: renown
+-- (C_MajorFactions, levels in blue) and friendships (ranks with their own names, always green).
+local RENOWN_LABEL = RENOWN_LEVEL_LABEL or "Renown %d"
+local FRIEND_COLOR = 5
+
+local function RenownData(id)
+    local major = C_Reputation and C_Reputation.IsMajorFaction
+    if not (major and C_MajorFactions and C_MajorFactions.GetMajorFactionData and major(id)) then return end
+    return C_MajorFactions.GetMajorFactionData(id)
+end
+
+local function FriendData(id)
+    local get = C_GossipInfo and C_GossipInfo.GetFriendshipReputation
+    local info = get and get(id)
+    if info and (info.friendshipFactionID or 0) > 0 then return info end
+end
+
+-- A friendship's next rank, when its ranks are numbered ("Level 6" at level 6 makes "Level 7").
+local function NextFriendLabel(label, level, maxLevel)
+    if not (level and maxLevel and level < maxLevel) then return end
+    local prefix = label:match("^(.-)" .. level .. "$")
+    return prefix and (prefix .. (level + 1)) or nil
+end
+
+-- A faction's standing, as shown: rank (to tell a rise from a drop), label, nextLabel (nil at the
+-- top or unknown) and color (a standing colour index, Themes.RENOWN for renown's blue).
+local function SetStanding(f, rank, label, nextLabel)
+    f.rank, f.label, f.nextLabel = rank, label, nextLabel
+    if f.kind == "renown" then
+        f.color = Themes.RENOWN
+    elseif f.kind == "friend" then
+        f.color = FRIEND_COLOR
+    else
+        f.color = rank
+    end
+end
+
+local function SetReaction(f, reaction)
+    SetStanding(f, reaction, StandingName(reaction), reaction < MAX_REACTION and StandingName(reaction + 1) or nil)
+end
+
+local function SetRenown(f, level, capped)
+    SetStanding(f, level, RENOWN_LABEL:format(level), not capped and RENOWN_LABEL:format(level + 1) or nil)
+end
+
+-- The watched faction: { id, name, kind ("standing", "renown" or "friend"), the standing fields
+-- above, value (into its standing), span (of the standing), total (its overall reputation, for this
+-- session's gains), capped (nothing more to earn) }. nil with none watched, false while the client
+-- keeps its values secret.
 local function Watched()
     if sim then
         local copy = {}
@@ -65,21 +111,64 @@ local function Watched()
     if Secret(name, reaction, low, high, value, id) then return false end
     if not name or name == "" or not reaction then return end
     low, high, value = low or 0, high or 0, value or 0
+    local f = { id = (id and id ~= 0) and id or name, name = name, kind = "standing" }
+    local hasID = id and id ~= 0
+    local renown = hasID and RenownData(id)
+    local friend = hasID and not renown and FriendData(id)
+    local ranks
+    if renown then
+        if Secret(renown.renownLevel, renown.renownReputationEarned, renown.renownLevelThreshold) then return false end
+        f.kind = "renown"
+    elseif friend then
+        if Secret(friend.standing, friend.reactionThreshold, friend.nextThreshold) then return false end
+        f.kind = "friend"
+        ranks = C_GossipInfo.GetFriendshipReputationRanks and C_GossipInfo.GetFriendshipReputationRanks(friend.friendshipFactionID)
+    end
+
     local total, paragon = value, false
     local IsParagon = C_Reputation and C_Reputation.IsFactionParagonForCurrentPlayer
-    if id and id ~= 0 and IsParagon and IsParagon(id) and C_Reputation.GetFactionParagonInfo then
+    if hasID and IsParagon and IsParagon(id) and C_Reputation.GetFactionParagonInfo then
         local cur, threshold, _, pending = C_Reputation.GetFactionParagonInfo(id)
         if Secret(cur, threshold, pending) then return false end
         if cur and threshold and threshold > 0 then
             low, high, value, total, paragon = 0, threshold, cur % threshold + (pending and threshold or 0), cur, true
         end
     end
+
+    -- At the top the game shows a full bar.
+    local capped
+    if renown then
+        local level = renown.renownLevel or 0
+        capped = not paragon and C_MajorFactions.HasMaximumRenown and C_MajorFactions.HasMaximumRenown(id) or false
+        if capped then
+            low, high, value = 0, 1, 1
+        elseif not paragon then
+            local threshold = renown.renownLevelThreshold or 0
+            low, high, value = 0, threshold, renown.renownReputationEarned or 0
+            -- Renown's levels are the same size, so the levels so far give the overall reputation.
+            total = level * threshold + value
+        end
+        SetRenown(f, level, capped or paragon)
+    elseif friend then
+        local level = ranks and ranks.currentLevel or 0
+        capped = not paragon and not friend.nextThreshold
+        if not paragon then total = friend.standing or 0 end
+        if capped then
+            low, high, value = 0, 1, 1
+        elseif not paragon then
+            low, high, value = friend.reactionThreshold or 0, friend.nextThreshold, friend.standing or 0
+        end
+        SetStanding(f, level, friend.reaction or "",
+            not (capped or paragon) and NextFriendLabel(friend.reaction or "", level, ranks and ranks.maxLevel) or nil)
+    else
+        SetReaction(f, reaction)
+    end
+
     local span, into = high - low, value - low
-    -- At the top standing the game shows just the name; with nothing left to earn, a full bar.
-    local capped = span <= 0 or (reaction >= MAX_REACTION and not paragon)
+    if capped == nil then capped = span <= 0 or (reaction >= MAX_REACTION and not paragon) end
     if span <= 0 then span, into = 1, 1 end
-    return { id = (id and id ~= 0) and id or name, name = name, reaction = reaction, value = into, span = span,
-             total = total, capped = capped }
+    f.value, f.span, f.total, f.capped = into, span, total, capped
+    return f
 end
 
 -- This session's reputation, kept with the experience bar's session (SmoothExperienceBarCharDB) so a
@@ -120,8 +209,16 @@ local function UpdateDrawn()
 end
 
 -- Displayed state (R) chasing the faction as last read (T). fill and lead are fractions of the
--- displayed standing, which is R.reaction and R.span until a standing-up pour reaches the end.
-local R = { ready = false, fill = 0, vel = 0, lead = 0, hold = 0, flash = 0, wrap = false, reaction = 4, span = 1 }
+-- displayed standing, which is R.standing (the faction as read when it was reached: its rank,
+-- label, nextLabel and color) and R.span until a standing-up pour reaches the end.
+local NO_STANDING = { rank = 0, label = "", color = 4 }
+local R = { ready = false, fill = 0, vel = 0, lead = 0, hold = 0, flash = 0, wrap = false, standing = NO_STANDING,
+            span = 1 }
+
+-- The standing part of a faction, for R.standing.
+local function StandingOf(f)
+    return { kind = f.kind, rank = f.rank, label = f.label, nextLabel = f.nextLabel, color = f.color }
+end
 local T
 local animating, idleAcc, pending = false, 0, false
 local previewTheme, previewWatch -- the theme hovered in the theme picker, shown but never saved
@@ -133,7 +230,7 @@ end
 local function RepTheme()
     local key = previewTheme or db.repTheme
     if key ~= Themes.standing and Themes.list[key] then return B.ResolveTheme(key) end
-    return Themes.Standing(R.reaction)
+    return Themes.Standing(R.standing.color)
 end
 
 local function ApplyViewTheme(v, t)
@@ -167,20 +264,20 @@ local function NewRepView(frame, width, height)
     return v
 end
 
--- What the bar can show on its left, in the middle and on its right. f is the faction as shown:
--- its standing and value are the displayed ones, mid-pour included.
+-- What the bar can show on its left, in the middle and on its right. f is the faction as shown,
+-- s its standing: the displayed one and its value, mid-pour included.
 local function Shown()
     if not T then return end
     local value = floor(R.fill * R.span + 0.5)
-    return T, R.reaction, value, R.span, T.capped and R.reaction == T.reaction
+    return T, R.standing, value, R.span, T.capped and R.standing.rank == T.rank
 end
 
 local SLOTS = {
     { key = "none", name = "Nothing", text = function() return "" end },
     { key = "name", name = "Faction", text = function(f) return f.name end },
-    { key = "standing", name = "Standing", text = function(_, reaction) return StandingName(reaction) end },
-    { key = "nameStanding", name = "Faction & Standing", text = function(f, reaction)
-        return f.name .. " (" .. StandingName(reaction) .. ")"
+    { key = "standing", name = "Standing", text = function(_, s) return s.label end },
+    { key = "nameStanding", name = "Faction & Standing", text = function(f, s)
+        return f.name .. " (" .. s.label .. ")"
     end },
     { key = "value", name = "Reputation", poured = true, text = function(_, _, value, span, capped)
         if capped then return "" end
@@ -190,10 +287,9 @@ local SLOTS = {
         if capped then return "" end
         return Round1(value / span * 100) .. "%"
     end },
-    { key = "remaining", name = "To Next Standing", poured = true, text = function(_, reaction, value, span, capped)
+    { key = "remaining", name = "To Next Standing", poured = true, text = function(_, s, value, span, capped)
         if capped then return "" end
-        local nextName = reaction < MAX_REACTION and StandingName(reaction + 1)
-        return FormatNumber(span - value) .. (nextName and (" to " .. nextName) or " to go")
+        return FormatNumber(span - value) .. (s.nextLabel and (" to " .. s.nextLabel) or " to go")
     end },
     { key = "session", name = "Gained This Session", text = function(f)
         local gained = SessionGain(f)
@@ -221,11 +317,11 @@ local renderedFill
 local function RenderTexts(force)
     if not force and renderedFill == R.fill then return end
     renderedFill = R.fill
-    local f, reaction, value, span, capped = Shown()
+    local f, s, value, span, capped = Shown()
     for setting, line in pairs(SLOT_LINES) do
         local key = SLOT_TEXT[db[setting]] and db[setting] or "none"
         if force or SLOT_POURED[key] then
-            local text = f and SLOT_TEXT[key](f, reaction, value, span, capped) or ""
+            local text = f and SLOT_TEXT[key](f, s, value, span, capped) or ""
             for _, v in ipairs(drawn) do
                 v[line]:SetText(text)
                 v[line]:Show()
@@ -245,10 +341,12 @@ local function Hourly(n)
     return n > 10000 and (Round1(n / 1000) .. "K") or FormatNumber(n)
 end
 
--- Reputation from here to the top of Exalted, using the classic standings' sizes beyond this one.
+-- Reputation from here to the top of Exalted, using the classic standings' sizes beyond this one;
+-- nil for renown and friendships, and at Exalted.
 local function ToExalted(f)
+    if f.kind ~= "standing" or f.rank >= MAX_REACTION then return end
     local left = f.span - f.value
-    for r = f.reaction + 1, MAX_REACTION - 1 do left = left + STANDING_SPANS[r] end
+    for r = f.rank + 1, MAX_REACTION - 1 do left = left + STANDING_SPANS[r] end
     return left
 end
 
@@ -263,7 +361,7 @@ local function Stats(f)
         gained = (gained > 0 and "+" or "") .. FormatNumber(gained),
         session = B.FormatTime(cdb and cdb.startTime and time() - cdb.startTime or 0),
         hourly = Hourly(hourly),
-        nextName = f.reaction < MAX_REACTION and StandingName(f.reaction + 1) or nil,
+        nextName = f.nextLabel,
         toNext = hourly > 0 and B.FormatTime(ceil((f.span - f.value) / hourly * 3600)) or "--",
     }
 end
@@ -282,8 +380,8 @@ local function RenderStats()
     barView.sessionTime:SetText("Time this session: " .. st.session)
     if f.capped then return end
     barView.levelInText:SetText(string.format("%s in: %s (%s Rep/Hour)", st.nextName or "Next", st.toNext, st.hourly))
-    barView.qrText:SetText(f.reaction < MAX_REACTION
-        and ("To " .. StandingName(MAX_REACTION) .. ": " .. FormatNumber(ToExalted(f))) or "")
+    local toExalted = ToExalted(f)
+    barView.qrText:SetText(toExalted and ("To " .. StandingName(MAX_REACTION) .. ": " .. FormatNumber(toExalted)) or "")
 end
 
 -- force: everything, the texts even while out of sight, so they are current when the game shows the
@@ -306,7 +404,7 @@ end
 
 local function Snap()
     R.fill, R.vel, R.hold, R.flash, R.wrap = Target(), 0, 0, 0, false
-    R.lead, R.reaction, R.span = R.fill, T.reaction, T.span
+    R.lead, R.standing, R.span = R.fill, StandingOf(T), T.span
     R.ready, animating = true, false
     for _, v in ipairs(drawn) do v.liquid:Snap(R.fill * v.width) end
     ApplyTheme()
@@ -346,19 +444,20 @@ local function Refresh()
     T = f
     if #drawn == 0 then return end
     -- Another faction, a lower standing or a standing that changed size (paragon): straight there.
-    if not R.ready or not last or last.id ~= f.id or f.reaction < last.reaction
-        or (f.reaction == last.reaction and f.span ~= last.span) then
+    if not R.ready or not last or last.id ~= f.id or f.kind ~= last.kind or f.rank < last.rank
+        or (f.rank == last.rank and f.span ~= last.span) then
         Snap()
         return
     end
 
     local target, gained, span = Target(), 0, last.span
-    if f.reaction > last.reaction then
+    if f.rank > last.rank then
         -- A new standing: pour to the end of this one, then flash and fill the next from empty.
         R.wrap, R.lead = true, 1
         gained = last.span - last.value + f.value
     else
         gained = f.value - last.value
+        if not R.wrap then R.standing = StandingOf(f) end
         if target > R.lead + ANIM.epsilon then
             R.lead = target
             if R.vel == 0 then R.hold = ANIM.hold end
@@ -389,7 +488,7 @@ local function Step(dt)
         R.wrap = false
         R.fill, R.vel, R.hold, R.lead = 0, 0, 0.08, target
         R.flash = db.flash and 1 or 0
-        R.reaction, R.span = T.reaction, T.span
+        R.standing, R.span = StandingOf(T), T.span
         ApplyTheme() -- the new standing's colours, before its burst
         for _, v in ipairs(drawn) do
             v.liquid:Snap(0)
@@ -531,13 +630,13 @@ local function ShowTooltip(frame)
     local st = Stats(f)
     GameTooltip:SetOwner(frame, frame == B.main.frame and "ANCHOR_BOTTOM" or "ANCHOR_TOP")
     GameTooltip:AddLine(f.name, 1, 1, 1)
-    B.TooltipRow("Standing", "|cFF" .. Hex(Themes.StandingColor(f.reaction)) .. StandingName(f.reaction) .. "|r")
+    B.TooltipRow("Standing", "|cFF" .. Hex(Themes.StandingColor(f.color)) .. f.label .. "|r")
     if not f.capped then
         B.TooltipRow("Reputation", string.format("%s / %s (%s%%)", FormatNumber(f.value), FormatNumber(f.span),
             Round1(f.value / f.span * 100)))
         B.TooltipRow(st.nextName and ("To " .. st.nextName) or "Remaining", FormatNumber(f.span - f.value))
         -- Below Revered, the way to Exalted is longer than to the next standing.
-        if f.reaction < MAX_REACTION - 1 then
+        if f.kind == "standing" and f.rank < MAX_REACTION - 1 then
             B.TooltipRow("To " .. StandingName(MAX_REACTION), FormatNumber(ToExalted(f)))
         end
     end
@@ -779,10 +878,19 @@ local function Test(kind)
     end
     local gain = kind == "standing" and (sim.span - sim.value + floor(sim.span * 0.25)) or floor(sim.span * 0.1)
     sim.value, sim.total = sim.value + gain, sim.total + gain
-    while sim.value >= sim.span and sim.reaction < MAX_REACTION do
+    -- Up a standing (a friendship's next rank may have no name known): classic standings take their usual
+    -- sizes; renown levels and friendship ranks keep this one's.
+    while sim.value >= sim.span and (sim.nextLabel ~= nil or sim.kind == "friend") do
         sim.value = sim.value - sim.span
-        sim.reaction = sim.reaction + 1
-        sim.span = STANDING_SPANS[sim.reaction]
+        if sim.kind == "standing" then
+            SetReaction(sim, sim.rank + 1)
+            sim.span = STANDING_SPANS[sim.rank]
+        elseif sim.kind == "renown" then
+            SetRenown(sim, sim.rank + 1, false)
+        else
+            local label = sim.nextLabel or sim.label
+            SetStanding(sim, sim.rank + 1, label, NextFriendLabel(label, sim.rank + 1, math.huge))
+        end
     end
     sim.value = min(sim.value, sim.span)
     Refresh()
@@ -849,6 +957,8 @@ end)
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("UPDATE_FACTION")
+-- Renown levels, as the game's reputation panel listens for them; only the modern client has it.
+if C_MajorFactions then pcall(events.RegisterEvent, events, "MAJOR_FACTION_RENOWN_LEVEL_CHANGED") end
 events:SetScript("OnEvent", function()
     ApplySkin()
     Refresh()

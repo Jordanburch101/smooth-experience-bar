@@ -1131,6 +1131,85 @@ lua.execute("""
 run(0.2)
 check(lua.eval("SmoothExperienceBarReputationFrame.parent == __repBar2") and rep_texts() == ("Darnassus", "3,000 / 12,000", "Honored"),
       f"another faction, in the second container: ours follows, straight to its standing ({rep_texts()})")
+
+# The modern client's renown factions: the watched faction's standing fields are not its progress
+# (here an Exalted-looking reaction); the bar shows its renown level and the reputation into it, in blue.
+rep_tip_now = lambda: [G.GameTooltip.lines[i + 1] for i in range(len(G.GameTooltip.lines))]
+def hover_rep():
+    lua.execute("SmoothExperienceBarReputationFrame.scripts.OnEnter(SmoothExperienceBarReputationFrame)")
+    tip = rep_tip_now()
+    lua.execute("SmoothExperienceBarReputationFrame.scripts.OnLeave(SmoothExperienceBarReputationFrame)")
+    return tip
+lua.execute("""
+    -- In sight, so the liquid pours (the second container is hidden by now).
+    __container2Shown = __repBar2:GetParent():IsShown()
+    __repBar2:GetParent():Show()
+    SmoothExperienceBarCharDB.repSession = nil
+    __renown[2590] = { renownLevel = 5, renownReputationEarned = 1250, renownLevelThreshold = 2500 }
+    __watchedFaction = { name = 'Amani Tribe', reaction = 8, currentReactionThreshold = 42000,
+                         nextReactionThreshold = 42999, currentStanding = 42000, factionID = 2590 }
+    __fire('UPDATE_FACTION')
+""")
+run(0.2)
+blue = rep().view.theme
+check(rep_texts() == ("Amani Tribe", "1,250 / 2,500", "Renown 5"),
+      f"renown: its level and the reputation into it ({rep_texts()})")
+check(blue.fillB[2] > blue.fillB[1] and blue.fillB[3] > blue.fillB[1] and blue.key == "standing",
+      "renown: in the game's blue")
+# Into the next level: the liquid pours to the end of Renown 5, then Renown 6 from empty, and the
+# session counts the reputation across the level.
+lua.execute("__renown[2590].renownReputationEarned = 2400; __fire('UPDATE_FACTION')")
+run(2)
+lua.execute("__renown[2590].renownLevel, __renown[2590].renownReputationEarned = 6, 100; __fire('UPDATE_FACTION')")
+run(0.05)
+check(rep().shown.wrap and rep_texts()[2] == "Renown 5", "renown level up: Renown 5 pours to its end first")
+run(3)
+check(rep_texts() == ("Amani Tribe", "100 / 2,500", "Renown 6") and not rep().shown.wrap,
+      f"renown level up: then Renown 6 from empty ({rep_texts()})")
+tip = hover_rep()
+print("  renown tooltip:", tip)
+check("Renown 6" in tip[1] and "To Renown 7 = 2,400" in tip and "Gained this session = +1,350" in tip
+      and not any(l.startswith("To Exalted") for l in tip),
+      "renown tooltip: its level, to the next, gains across the level, and nothing about Exalted")
+lua.execute("__settings.repRight:SetValue('remaining')")
+check(rep_texts()[2] == "2,400 to Renown 7", f"renown: To Next Standing names the next level ({rep_texts()[2]})")
+lua.execute("__settings.repRight:SetValue('standing')")
+lua.execute("__renown[2590].max = true; __renown[2590].renownLevel = 20; __fire('UPDATE_FACTION')")
+run(2)
+check(rep_texts() == ("Amani Tribe", "", "Renown 20") and rep().faction.capped,
+      f"renown at its top level: a full bar, no numbers ({rep_texts()})")
+
+# Friendships (a Delve companion here): their own rank names and thresholds, in green.
+lua.execute("""
+    __friendships[2744] = { friendshipFactionID = 2744, standing = 25509, reactionThreshold = 24000,
+                            nextThreshold = 30220, reaction = 'Level 6', ranks = { currentLevel = 6, maxLevel = 60 } }
+    __watchedFaction = { name = 'Valeera Sanguinar', reaction = 6, currentReactionThreshold = 9000,
+                         nextReactionThreshold = 21000, currentStanding = 10509, factionID = 2744 }
+    __fire('UPDATE_FACTION')
+""")
+run(0.2)
+green = rep().view.theme
+check(rep_texts() == ("Valeera Sanguinar", "1,509 / 6,220", "Level 6"),
+      f"friendship: its rank and the reputation into it ({rep_texts()})")
+check(green.fillB[2] > green.fillB[1] and green.fillB[2] > green.fillB[3], "friendship: in the game's green")
+tip = hover_rep()
+print("  friendship tooltip:", tip)
+check("Level 6" in tip[1] and "To Level 7 = 4,711" in tip and not any("Revered" in l or "Exalted" in l for l in tip),
+      "friendship tooltip: its rank and the next, no classic standings")
+slash("test standing", 3)
+check(rep_texts()[2] == "Level 7", f"/seb test standing: a friendship moves up to its next rank ({rep_texts()})")
+slash("test off", 1)
+# Ranks without a number in their name: no next rank named.
+lua.execute("__friendships[2744].reaction = 'True Friend'; __fire('UPDATE_FACTION')")
+run(0.2)
+lua.execute("__settings.repRight:SetValue('remaining')")
+check(rep_texts()[2] == "4,711 to go", f"friendship with named ranks: the next rank is not guessed ({rep_texts()[2]})")
+lua.execute("__settings.repRight:SetValue('standing')")
+lua.execute("__friendships[2744].nextThreshold = nil; __fire('UPDATE_FACTION')")
+run(2)
+check(rep_texts() == ("Valeera Sanguinar", "", "True Friend") and rep().faction.capped,
+      f"friendship at its top rank: a full bar, no numbers ({rep_texts()})")
+lua.execute("__renown, __friendships = {}, {}; __repBar2:GetParent():SetShown(__container2Shown)")
 lua.execute("__settings.repBar:SetValue(false)")
 check(not rep().view.frame.shown and lua.eval("__repBar2.OverlayFrame.Text").alpha == 1,
       "reputation bar off: ours hidden, the game's text back")
