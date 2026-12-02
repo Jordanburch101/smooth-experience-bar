@@ -6,6 +6,11 @@ is none. Write for players: what they can now do or see, and what was
 broken and now works. Leave out internal changes. Sections are
 `### New` and `### Fixed`; skip one that would be empty.
 
+## 1.10.1
+
+### Fixed
+- **Retail**: updated for patch 12.1.7, so the addon list no longer shows it as out of date.
+
 ## 1.10.0
 
 ### New
