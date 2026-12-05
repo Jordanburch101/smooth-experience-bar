@@ -58,6 +58,7 @@ jobs:
           esac
 
       - name: GitHub release
+        id: github-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -80,3 +81,24 @@ jobs:
           bash scripts/curseforge.sh upload "${{ steps.package.outputs.zip }}" \
             "Smooth Experience Bar ${{ steps.package.outputs.version }}" "${{ steps.type.outputs.type }}" \
             "$(cat "$RUNNER_TEMP/notes.md")"
+
+      # Once the GitHub release is made, even if the CurseForge upload failed:
+      # a full release goes to #releases on the Discord server, pinging the
+      # Smooth Experience Bar role; an alpha or beta goes to #beta-testing,
+      # pinging Tester. Skipped without the DISCORD_RELEASES_WEBHOOK and
+      # DISCORD_BETA_WEBHOOK secrets (the webhook URLs). Never fails the run.
+      - name: Discord
+        if: ${{ !cancelled() && steps.github-release.outcome == 'success' }}
+        env:
+          RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          BETA_WEBHOOK: ${{ secrets.DISCORD_BETA_WEBHOOK }}
+          DISCORD_ROLE: ${{ steps.type.outputs.type == 'release' && '1578625967658639380' || '1578625960029323385' }}
+          DISCORD_COLOR: "15844367"
+        run: |
+          link="https://www.curseforge.com/wow/addons/smooth-experience-bar"
+          export DISCORD_WEBHOOK="$RELEASES_WEBHOOK"
+          if [ "${{ steps.type.outputs.type }}" != "release" ]; then
+            DISCORD_WEBHOOK="$BETA_WEBHOOK" link="$link/files"
+          fi
+          bash scripts/discord-release.sh "Smooth Experience Bar ${{ steps.package.outputs.version }}" \
+            "${{ steps.type.outputs.type }}" "$RUNNER_TEMP/notes.md" "$link"

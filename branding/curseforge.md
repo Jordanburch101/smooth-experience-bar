@@ -1,5 +1,7 @@
 ![Smooth Experience Bar: an experience bar whose fill flows like liquid as XP is gained, a quest is turned in and the character levels up](https://raw.githubusercontent.com/Jordanburch101/smooth-experience-bar/refs/heads/main/branding/gallery/hero.webp)
 
+**[Join the Discord](https://discord.gg/nTXV8yA3cK)** for help, bug reports, ideas and news of every release.
+
 A lightweight standalone take on the Luxthos Experience Bar WeakAura, with quest and rested XP, reputation, session stats and optional themes. No WeakAuras required.
 
 ## Features
