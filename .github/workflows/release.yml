@@ -94,6 +94,8 @@ jobs:
           BETA_WEBHOOK: ${{ secrets.DISCORD_BETA_WEBHOOK }}
           DISCORD_ROLE: ${{ steps.type.outputs.type == 'release' && '1578625967658639380' || '1578625960029323385' }}
           DISCORD_COLOR: "15844367"
+          DISCORD_USERNAME: Smooth Experience Bar
+          DISCORD_AVATAR: https://raw.githubusercontent.com/Jordanburch101/smooth-experience-bar/main/branding/icon-original-64.png
         run: |
           link="https://www.curseforge.com/wow/addons/smooth-experience-bar"
           export DISCORD_WEBHOOK="$RELEASES_WEBHOOK"

@@ -6,6 +6,8 @@
 # DISCORD_WEBHOOK is the webhook of the channel to post in; without it the
 # post is skipped. DISCORD_ROLE, if set, is the ID of a (mentionable) role to
 # ping. DISCORD_COLOR is the embed's colour as a decimal number.
+# DISCORD_USERNAME and DISCORD_AVATAR (a public image URL), if set, are the
+# name and picture the post shows instead of the webhook's own.
 # A Discord problem only prints a warning, so it never fails a release.
 set -uo pipefail
 
@@ -37,10 +39,13 @@ if [ -n "${DISCORD_ROLE:-}" ]; then
 fi
 
 payload=$(jq -n --arg content "$content" --arg role "${DISCORD_ROLE:-}" --arg title "$title" \
-    --arg url "$link" --arg desc "$notes" --argjson color "${DISCORD_COLOR:-5793266}" '
+    --arg url "$link" --arg desc "$notes" --argjson color "${DISCORD_COLOR:-5793266}" \
+    --arg username "${DISCORD_USERNAME:-}" --arg avatar "${DISCORD_AVATAR:-}" '
     {content: $content,
      allowed_mentions: {parse: [], roles: (if $role == "" then [] else [$role] end)},
-     embeds: [{title: $title, url: $url, description: $desc, color: $color}]}')
+     embeds: [{title: $title, url: $url, description: $desc, color: $color}]}
+    + (if $username == "" then {} else {username: $username} end)
+    + (if $avatar == "" then {} else {avatar_url: $avatar} end)')
 
 if curl -sS --fail-with-body -H "Content-Type: application/json" -d "$payload" "$DISCORD_WEBHOOK"; then
     echo "Posted to Discord."
