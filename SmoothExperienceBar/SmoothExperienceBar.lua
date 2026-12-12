@@ -1300,7 +1300,116 @@ end
 -- kind to another container. Without the manager, the XP bar is MainMenuExpBar, which is both.
 local gameBarHooked = {}
 
+-- FlareUI (Forever) hides the game's status bars for good and draws its own, FlareUI_XPBar: two
+-- StatusBar sections, Left and Right, each with info.kind saying what it shows ("xp", "rep", "honor"
+-- or "pet") and Text, its own text. XP is the left one whenever it shows; reputation moves between
+-- them. A hidden section keeps its old info, so shown sections come first. In Edit Mode its sections
+-- show samples with no kind, and the view stays where it was. Our frames on it (views) follow its
+-- fade, as FlareUI lets the mouse through a faded bar (alphaHooked: the bar whose SetAlpha is hooked).
+local Flare = { kinds = { Experience = "xp", Reputation = "rep" }, sections = {},
+                views = setmetatable({}, { __mode = "k" }) }
+
+function Flare.Bar()
+    local f = _G.FlareUI_XPBar
+    if type(f) == "table" and type(f.Left) == "table" and type(f.Right) == "table" and f.Left.IsShown
+        and f.Right.IsShown then
+        return f
+    end
+end
+
+function Flare.Faded(flare)
+    return (flare:GetAlpha() or 1) <= 0.05
+end
+
+-- FlareUI's Bubbles: dividers drawn on the section itself, each a dark line with a light one beside
+-- it (section.Bubbles[i] = { dark, light }), so the liquid over the section covers them. A view on a
+-- section draws the same lines where FlareUI has them, over the liquid and under the text; on any
+-- other bar, none. Runs with the view's once-a-second check.
+Flare.BUBBLE_COLOURS = { { 0, 0, 0, 0.85 }, { 1, 1, 1, 0.28 } }
+
+function Flare.MirrorBubbles(v, target)
+    local source = Flare.sections[target] and type(target.Bubbles) == "table" and target.Bubbles
+    local lines = v.flareBubbles
+    if not (source or lines) then return end
+    lines = lines or {}
+    v.flareBubbles = lines
+    local n = 0
+    for _, pair in ipairs(source or {}) do
+        for i, tex in ipairs(type(pair) == "table" and pair or {}) do
+            if type(tex) == "table" and tex.IsShown and tex:IsShown() then
+                local _, _, _, x = tex:GetPoint(1)
+                if type(x) == "number" then
+                    n = n + 1
+                    local line = lines[n]
+                    if not line then
+                        line = v.frame:CreateTexture(nil, "ARTWORK", nil, 7)
+                        if v.rounded then
+                            line:AddMaskTexture(v.roundL)
+                            line:AddMaskTexture(v.roundR)
+                        end
+                        lines[n] = line
+                    end
+                    local c = Flare.BUBBLE_COLOURS[i] or Flare.BUBBLE_COLOURS[1]
+                    line:SetColorTexture(c[1], c[2], c[3], c[4])
+                    line:ClearAllPoints()
+                    line:SetPoint("TOPLEFT", v.frame, "TOPLEFT", x, 0)
+                    line:SetPoint("BOTTOMLEFT", v.frame, "BOTTOMLEFT", x, 0)
+                    line:SetWidth(tex:GetWidth())
+                    line:Show()
+                end
+            end
+        end
+    end
+    for i = n + 1, #lines do lines[i]:Hide() end
+end
+
+function Flare.Section(flare, kind, current, onShow)
+    Flare.hooked = Flare.hooked or {}
+    if Flare.alphaHooked ~= flare then
+        Flare.alphaHooked = flare
+        hooksecurefunc(flare, "SetAlpha", function(f)
+            if f ~= Flare.alphaHooked then return end
+            local faded = Flare.Faded(f)
+            for frame in pairs(Flare.views) do
+                if Flare.sections[frame:GetParent()] then frame:EnableMouse(not faded) end
+            end
+        end)
+    end
+    local wanted, kept, hidden = Flare.kinds[kind], nil, nil
+    -- Both kinds share the two sections, so each kind hooks them for itself. FlareUI shows each
+    -- section again on every update; only a change in what it shows needs the bars moved (the
+    -- once-a-second check follows sizes). hooked[kind][s] is the kind s showed last.
+    local hooked = Flare.hooked[kind] or {}
+    Flare.hooked[kind] = hooked
+    for _, s in ipairs({ flare.Left, flare.Right }) do
+        Flare.sections[s] = true
+        if hooked[s] == nil then
+            hooksecurefunc(s, "Show", function(self)
+                local now = type(self.info) == "table" and self.info.kind or false
+                if hooked[self] ~= now then
+                    hooked[self] = now
+                    onShow()
+                end
+            end)
+        end
+        hooked[s] = type(s.info) == "table" and s.info.kind or false
+        local info = type(s.info) == "table" and s.info
+        if info and info.kind == wanted then
+            if s:IsShown() then return s, s end
+            hidden = hidden or s
+        elseif info and info.kind == nil and s == current then
+            kept = s
+        end
+    end
+    local s = kept or hidden
+    if s then return s, s end
+end
+
 local function GameBar(kind, current, onShow)
+    local flare = Flare.Bar()
+    if flare then return Flare.Section(flare, kind, current, onShow) end
+    -- Some other FlareUI_XPBar than we know: the game's bars are hidden under it all the same.
+    if _G.FlareUI_XPBar then return end
     local manager = StatusTrackingBarManager
     if manager and type(manager.barContainers) == "table" then
         local enum = StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
@@ -1339,6 +1448,16 @@ end
 
 -- What the game has, for when the XP bar is not found: each container's bars and their parts.
 local function DescribeBars()
+    local flare = Flare.Bar()
+    if flare then
+        local kinds = {}
+        for _, s in ipairs({ flare.Left, flare.Right }) do
+            local info = type(s.info) == "table" and s.info
+            kinds[#kinds + 1] = tostring(info and info.kind or "nothing") .. (s:IsShown() and "" or " (hidden)")
+        end
+        return "FlareUI's XP bar shows " .. table.concat(kinds, " and ")
+    end
+    if _G.FlareUI_XPBar then return "FlareUI's XP bar is not as expected" end
     local manager = StatusTrackingBarManager
     if not (manager and type(manager.barContainers) == "table") then
         return "no StatusTrackingBarManager.barContainers, no MainMenuExpBar"
@@ -1365,14 +1484,23 @@ end
 local STRATA_ORDER = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
                        FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
 
+-- Whether f is one of our views' frames. Our XP and reputation views can sit on the same bar
+-- (FlareUI's two sections share one), and neither may count the other's frames as the bar's.
+local function IsOurView(f)
+    for _, v in ipairs(allViews) do
+        if v.frame == f then return true end
+    end
+    return false
+end
+
 -- The highest strata and frame level in the game's frames around its XP bar (from the topmost parent
 -- below UIParent), skipping ours, so the text can go above the segment lines and end caps there.
-local function TopOfBarArt(target, ours)
+local function TopOfBarArt(target)
     local root = target
     while root:GetParent() and root:GetParent() ~= UIParent do root = root:GetParent() end
     local strata, level = root:GetFrameStrata(), root:GetFrameLevel()
     local function visit(f, depth)
-        if f == ours or depth > 6 then return end
+        if IsOurView(f) or depth > 6 then return end
         local s, l = f:GetFrameStrata(), f:GetFrameLevel()
         if (STRATA_ORDER[s] or 0) > (STRATA_ORDER[strata] or 0) then
             strata, level = s, l
@@ -1461,12 +1589,15 @@ end
 -- MainMenuBarExpText on another frame). Any other text under the XP bar, in case Forever keeps it
 -- elsewhere, is faded only while it reads like XP numbers ("3,582 / 27,216"), so other addons' text
 -- there is left alone. Only alpha is changed, which the game does not use for these. The same goes
--- for the reputation bar's text. Each bar keeps its own state: list ({ fs, known }) and muted (each
--- faded text's alpha before).
+-- for the reputation bar's text. Each bar keeps its own state: list ({ fs, known }) and muted (the
+-- texts it has faded). FlareUI's sections carry XP or reputation by turns, so both bars can fade the
+-- same text for a moment as they swap: textFades.by counts the bars fading each text, and its alpha
+-- from before the first (textFades.alpha) comes back when the last lets go.
 local xpTexts = { list = {}, muted = {} }
+local textFades = { by = {}, alpha = {} }
 
--- ours: our own frame on the bar, whose text is left out.
-local function FindGameTexts(target, ours)
+-- Our own views on the bar, and their text, are left out.
+local function FindGameTexts(target)
     local list, seen = {}, {}
     local function add(fs, known)
         if type(fs) == "table" and fs.GetObjectType and fs:GetObjectType() == "FontString" and not seen[fs] then
@@ -1477,8 +1608,9 @@ local function FindGameTexts(target, ours)
     add(target.OverlayFrame and target.OverlayFrame.Text, true)
     add(target.TextString, true)
     if target == MainMenuExpBar then add(MainMenuBarExpText, true) end
+    if Flare.sections[target] then add(target.Text, true) end
     local function visit(f, depth)
-        if f == ours or depth > 3 then return end
+        if IsOurView(f) or depth > 3 then return end
         for _, r in ipairs({ f:GetRegions() }) do add(r, false) end
         for _, child in ipairs({ f:GetChildren() }) do visit(child, depth + 1) end
     end
@@ -1494,15 +1626,23 @@ local function LooksLikeXP(fs)
 end
 
 local function MuteGameTexts(state, on)
-    local muted = state.muted
+    local muted, fadedBy, alphaBefore = state.muted, textFades.by, textFades.alpha
     for _, entry in ipairs(state.list) do
         local fs = entry.fs
         if on and (entry.known or LooksLikeXP(fs)) then
-            if muted[fs] == nil then muted[fs] = fs:GetAlpha() end
+            if not muted[fs] then
+                muted[fs] = true
+                if not fadedBy[fs] then alphaBefore[fs] = fs:GetAlpha() end
+                fadedBy[fs] = (fadedBy[fs] or 0) + 1
+            end
             if fs:GetAlpha() ~= 0 then fs:SetAlpha(0) end
-        elseif muted[fs] ~= nil then
-            fs:SetAlpha(muted[fs])
+        elseif muted[fs] then
             muted[fs] = nil
+            fadedBy[fs] = fadedBy[fs] - 1
+            if fadedBy[fs] == 0 then
+                fs:SetAlpha(alphaBefore[fs])
+                fadedBy[fs], alphaBefore[fs] = nil, nil
+            end
         end
     end
 end
@@ -1514,11 +1654,21 @@ local function AttachView(v, target, fill)
     local frame = v.frame
     frame:SetParent(target)
     frame:SetFrameStrata(fill:GetFrameStrata())
-    frame:SetFrameLevel(fill:GetFrameLevel() + 10)
+    -- FlareUI's border is one level above its sections and its pip (between the two) a little
+    -- higher. The view goes one level above the section's own fill: under the pip, but level with
+    -- the border, as there is no level between the two.
+    local flare = Flare.sections[target]
+    frame:SetFrameLevel(fill:GetFrameLevel() + (flare and 1 or 10))
+    if flare then
+        Flare.views[frame] = true
+        frame:EnableMouse(not Flare.Faded(target:GetParent()))
+    else
+        frame:EnableMouse(true)
+    end
     frame:SetScale(1)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
-    local strata, level, root = TopOfBarArt(target, frame)
+    local strata, level, root = TopOfBarArt(target)
     v.textFrame:SetFrameStrata(strata)
     v.textFrame:SetFrameLevel(min(10000, max(level, frame:GetFrameLevel()) + 1))
     return strata, level, root
@@ -1600,6 +1750,7 @@ local function DetachView(v)
     v.frame:Hide()
     v.frame:ClearAllPoints()
     v.frame:SetParent(UIParent)
+    v.frame:EnableMouse(true)
 end
 
 local function Unskin()
@@ -1636,7 +1787,7 @@ function ApplySkin(verbose)
     local textStrata, textLevel, root
     if target ~= skinTarget or fill ~= skinFill then
         MuteGameTexts(xpTexts, false)
-        xpTexts.list = FindGameTexts(target, frame)
+        xpTexts.list = FindGameTexts(target)
         skinTarget, skinFill = target, fill
         textStrata, textLevel, root = AttachView(v, target, fill)
         ShowViews()
@@ -1644,6 +1795,7 @@ function ApplySkin(verbose)
     if w ~= v.width or h ~= v.height then frame:SetSize(w, h) end
     -- Every second too: Edit Mode can move the bar under the end caps or out from under them.
     FitTextToCaps(v, fill)
+    Flare.MirrorBubbles(v, target)
     -- Every second too, in case the game shows its text again some other way.
     MuteGameTexts(xpTexts, SkinHidesGameText())
     if root then
@@ -2438,6 +2590,7 @@ ns.Bar = {
     AttachView = AttachView,
     DetachView = DetachView,
     FitTextToCaps = FitTextToCaps,
+    MirrorBubbles = Flare.MirrorBubbles,
     FindGameTexts = FindGameTexts,
     MuteGameTexts = MuteGameTexts,
     TooltipRow = TooltipRow,

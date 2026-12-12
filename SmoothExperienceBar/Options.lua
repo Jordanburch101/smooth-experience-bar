@@ -400,7 +400,8 @@ function Options.Register(savedDB, defaultValues)
     -- Which bars show and what each tracks, then how they look, then each bar's own settings.
     Header("Bars")
     Dropdown(Register("bars", "Bars"), "Which bars show your experience: a separate bar you move and resize, the "
-        .. "game's own experience bar filled with the liquid, or both. Each has its section below.", BarOptions)
+        .. "game's own experience bar (or FlareUI's) filled with the liquid, or both. Each has its section below.",
+        BarOptions)
     Dropdown(Register("separateTracks", "Separate Bar Tracks"), "What the separate bar shows: your experience, "
         .. "the faction you watch (tick Show as Experience Bar for one in the Reputation panel), or experience "
         .. "until max level and reputation from then on.", TrackOptions, SeparateUsed)
@@ -460,7 +461,8 @@ function Options.Register(savedDB, defaultValues)
     Checkbox("rounding", "Rounded Liquid", "Shade the top and bottom of the bar so the liquid looks round.")
     Checkbox("segments", "Segmented Bar", "Divide the bar into 20 segments, like the game's experience bar.")
     Checkbox("hideBlizzardBar", "Hide Default Experience Bar", "Hide the game's own experience bar. Not while "
-        .. "Default Reputation Bar is on: the game keeps its reputation bar with it.",
+        .. "Default Reputation Bar is on: the game keeps its reputation bar with it. FlareUI's XP bar is turned off "
+        .. "in FlareUI's own settings.",
         function() return SeparateOnly() and not db.repBar end)
     SubHeader("Fade")
     Checkbox("fadeIdle", "Fade When Idle", "Fade the bar after a while. Hover over it to reveal it; it also "

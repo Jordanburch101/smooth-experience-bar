@@ -45,7 +45,8 @@ Open the settings with `/seb`, by right-clicking the bar, or from Options > AddO
 
 - Unlock to drag the bar anywhere and resize it from the corner, or set width, height and scale exactly.
 - Show the liquid inside the game's own experience bar, instead of the separate bar or as well as it.
-  Hover it for the rest of the numbers. Each bar has its own section in the settings.
+  Hover it for the rest of the numbers. Each bar has its own section in the settings. With FlareUI's XP
+  bar in its place, the liquid fills FlareUI's bar instead.
 - Toggle each line of text, or hide the default experience bar.
 - Pick your own colours for completed quest XP, rested XP and the text, or keep the usual ones.
 - Pick the text's font from the game's own fonts and turn its outline off, or divide the separate bar into

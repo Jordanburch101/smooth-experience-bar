@@ -723,7 +723,7 @@ function ApplySkin()
     local moved = t ~= target or f ~= fill
     if moved then
         B.MuteGameTexts(gameTexts, false)
-        gameTexts.list = B.FindGameTexts(t, v.frame)
+        gameTexts.list = B.FindGameTexts(t)
         target, fill = t, f
         B.AttachView(v, t, f)
         v.frame:Show()
@@ -731,6 +731,7 @@ function ApplySkin()
     if w ~= v.width or h ~= v.height then v.frame:SetSize(w, h) end
     -- Above the action bars, the bar's ends are under the game's end caps.
     B.FitTextToCaps(v, f)
+    B.MirrorBubbles(v, t)
     B.MuteGameTexts(gameTexts, HidesGameText())
     if moved then
         R.ready = false
