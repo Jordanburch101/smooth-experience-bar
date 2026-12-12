@@ -1219,6 +1219,144 @@ check(any("watch a faction" in m for m in G.__chat.values()),
       "reputation bar turned on with no faction watched: says how to watch one")
 lua.execute("__settings.repBar:SetValue(false)")
 
+print("== FlareUI's XP bar")
+# FlareUI (Forever) hides the game's status bars and draws FlareUI_XPBar instead, built as FlareUI 7.3.7's
+# Modules/XPBar.lua builds it: two sections at the bar's level + 2, the border at + 3, each section's text
+# holder at + 4 and the pip at + 5. FillSection sets a section's info before showing it, and hides an empty
+# one without clearing its info. Edit Mode samples have no kind.
+lua.execute("""
+    local flare = CreateFrame('Frame', 'FlareUI_XPBar', UIParent)
+    flare:SetFrameStrata('MEDIUM')
+    flare:SetFrameLevel(1)
+    local function Section()
+        local s = CreateFrame('Frame', nil, flare)
+        s:SetFrameLevel(flare:GetFrameLevel() + 2)
+        local holder = CreateFrame('Frame', nil, s)
+        holder:SetFrameLevel(s:GetFrameLevel() + 2)
+        s.Text = holder:CreateFontString(nil, 'OVERLAY')
+        -- Bubbles: 19 pairs of a dark and a light line, hidden until LayoutBubbles places them.
+        s.Bubbles = {}
+        for i = 1, 19 do
+            local dark, light = s:CreateTexture(nil, 'OVERLAY', nil, 1), s:CreateTexture(nil, 'OVERLAY', nil, 1)
+            dark:Hide(); light:Hide()
+            s.Bubbles[i] = { dark, light }
+        end
+        return s
+    end
+    -- Bubbles set to 10 (count 10) or off (0), as LayoutBubbles lays them out at one pixel each.
+    function __flareBubbles(s, count)
+        for i, pair in ipairs(s.Bubbles) do
+            local on = i < count
+            if on then
+                local x = math.floor(280 * i / count + 0.5)
+                pair[1]:ClearAllPoints(); pair[1]:SetPoint('TOPLEFT', s, 'TOPLEFT', x - 1, 0)
+                pair[1]:SetPoint('BOTTOMLEFT', s, 'BOTTOMLEFT', x - 1, 0); pair[1]:SetWidth(1)
+                pair[2]:ClearAllPoints(); pair[2]:SetPoint('TOPLEFT', s, 'TOPLEFT', x, 0)
+                pair[2]:SetPoint('BOTTOMLEFT', s, 'BOTTOMLEFT', x, 0); pair[2]:SetWidth(1)
+            end
+            pair[1]:SetShown(on); pair[2]:SetShown(on)
+        end
+    end
+    flare.Left, flare.Right = Section(), Section()
+    flare.Border = CreateFrame('Frame', nil, flare)
+    flare.Border:SetFrameLevel(flare:GetFrameLevel() + 3)
+    local pip = CreateFrame('Frame', nil, flare)
+    pip:SetFrameLevel(flare:GetFrameLevel() + 5)
+    function __flareFill(s, kind, text)
+        if text == nil then s:Hide() return end
+        s:SetSize(280, 14)
+        s.info = { kind = kind, text = text }
+        s.Text:SetText(text)
+        s:Show()
+    end
+    -- Text as percent only: no numbers to recognise it by.
+    __flareFill(flare.Left, 'xp', 'XP  66%')
+    __flareFill(flare.Right, 'rep', 'Stormwind  1,500 / 3,000')
+    __watchedFaction = { name = 'Stormwind', reaction = 4, currentReactionThreshold = 0,
+                         nextReactionThreshold = 3000, currentStanding = 1500, factionID = 72 }
+    __fire('UPDATE_FACTION')
+""")
+run(1.1)
+flare = G.FlareUI_XPBar
+skin = G.SmoothExperienceBarDefaultFrame
+check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left") and (skin.w, skin.h) == (280, 14)
+      and skin.shown and game_text.alpha == 1, "FlareUI: the default bar on its XP section, the game's hidden bar let go")
+check(skin.level == 4 and flare.Left.Text.alpha == 0,
+      "FlareUI: just above the section's fill (level with its border), under its pip; its own XP text hidden")
+skin_text_level = lua.eval("""function()
+    for _, r in ipairs(__regions) do
+        if r.kind == "FontString" and r.parent.parent == SmoothExperienceBarDefaultFrame then return r.parent.level end
+    end
+end""")
+check(skin_text_level() == 7, f"FlareUI: the default bar's text above the pip ({skin_text_level()})")
+# FlareUI's Bubbles are on its section, under the liquid: the view draws them again over it.
+lua.execute("__flareBubbles(FlareUI_XPBar.Left, 10)")
+run(1.1)
+skin_bubbles = lua.eval("""function()
+    local out = {}
+    for _, r in ipairs(__regions) do
+        if r.kind == "Texture" and r.parent == SmoothExperienceBarDefaultFrame and r.shown and r.layer == "ARTWORK"
+            and r.sub == 7 and r.color and r.points.TOPLEFT then
+            out[#out + 1] = string.format("%d:%s", r.points.TOPLEFT.x, r.color[4] > 0.5 and "dark" or "light")
+        end
+    end
+    return table.concat(out, " ")
+end""")
+check(skin_bubbles().startswith("27:dark 28:light 55:dark 56:light") and len(skin_bubbles().split()) == 18,
+      f"FlareUI Bubbles (10): the default bar draws FlareUI's dividers over the liquid ({skin_bubbles()})")
+lua.execute("__flareBubbles(FlareUI_XPBar.Left, 0)")
+run(1.1)
+check(skin_bubbles() == "", f"FlareUI Bubbles off: so are ours ({skin_bubbles()})")
+lua.execute("__settings.repBar:SetValue(true)")
+run(0.5)
+check(lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Right") and rep().view.frame.shown
+      and flare.Right.Text.alpha == 0 and flare.Left.Text.alpha == 0,
+      "FlareUI: the reputation bar on its reputation section, each section's text hidden once")
+# Edit Mode: samples without a kind. Both stay where they are.
+lua.execute("""
+    __flareFill(FlareUI_XPBar.Left, nil, 'XP')
+    __flareFill(FlareUI_XPBar.Right, nil, 'Reputation')
+""")
+run(1.1)
+check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left")
+      and lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Right") and skin.shown,
+      "FlareUI Edit Mode: both bars stay on their sections")
+lua.execute("""
+    __flareFill(FlareUI_XPBar.Left, 'xp', 'XP  66%')
+    __flareFill(FlareUI_XPBar.Right, 'rep', 'Stormwind  1,500 / 3,000')
+""")
+# Faded out by FlareUI's Visibility: the mouse goes through it, and through ours on it.
+lua.execute("FlareUI_XPBar:SetAlpha(0)")
+check(not skin.mouse and not rep().view.frame.mouse, "FlareUI faded out: our bars on it let the mouse through")
+lua.execute("FlareUI_XPBar:SetAlpha(1)")
+check(skin.mouse and rep().view.frame.mouse, "FlareUI back: they take the mouse again")
+# At max level FlareUI shows reputation on the left and nothing on the right, which keeps its old info.
+lua.execute("""
+    __flareFill(FlareUI_XPBar.Left, 'rep', 'Stormwind  1,500 / 3,000')
+    __flareFill(FlareUI_XPBar.Right, 'rep', nil)
+""")
+check(lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Left")
+      and lua.eval("SmoothExperienceBarDefaultFrame.parent ~= FlareUI_XPBar.Left") and not skin.shown
+      and flare.Left.Text.alpha == 0 and flare.Right.Text.alpha == 1,
+      "FlareUI reputation moved left: ours follows at once, the XP bar leaves, its text hidden once still")
+lua.execute("__flareFill(FlareUI_XPBar.Left, 'xp', 'XP  66%'); __flareFill(FlareUI_XPBar.Right, 'rep', 'Stormwind  1,500 / 3,000')")
+check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left")
+      and lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Right") and skin.shown
+      and flare.Left.Text.alpha == 0 and flare.Right.Text.alpha == 0, "FlareUI XP back on the left: both follow")
+run(1.1)
+check(all(rep().view[k].alpha == 1 for k in ("levelText", "xpText", "pctText")),
+      "FlareUI swaps: the XP bar never takes the reputation bar's text for the game's and hides it")
+check(skin_text_level() == 7 and rep().view.textFrame.level == 7,
+      f"FlareUI swaps: neither bar's text climbs above the other's ({skin_text_level()}, {rep().view.textFrame.level})")
+lua.execute("__settings.repBar:SetValue(false)")
+run(0.2)
+check(flare.Right.Text.alpha == 1 and flare.Left.Text.alpha == 0, "FlareUI reputation bar off: its section's text back")
+# Without FlareUI's XP bar (switched off there), the game's bars as before.
+lua.execute("FlareUI_XPBar = nil; __watchedFaction = nil; __fire('UPDATE_FACTION')")
+run(1.1)
+check(lua.eval("SmoothExperienceBarDefaultFrame.parent == __xpBar") and skin.shown and game_text.alpha == 0
+      and flare.Left.Text.alpha == 1, "no FlareUI XP bar: back on the game's XP bar")
+
 print("== separate bar tracking reputation")
 same = lua.eval("function(a, b) return a == b end")
 # Tracks: Reputation. The separate bar shows the watched faction in the reputation theme and text,

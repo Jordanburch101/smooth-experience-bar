@@ -24,6 +24,7 @@ A lightweight standalone take on the Luxthos Experience Bar WeakAura, with quest
 *   Pick what shows on its left, in the middle and on its right: time this level, XP, percentage, XP per hour, time to level, session time or rested XP
 *   Hover it for XP remaining, completed and rested XP, session time, time to level and XP per hour
 *   Use it on its own or alongside the separate bar
+*   Using FlareUI? The liquid fills FlareUI's XP bar instead, and its reputation section too
 
 ## Reputation
 

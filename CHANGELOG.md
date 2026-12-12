@@ -6,6 +6,14 @@ is none. Write for players: what they can now do or see, and what was
 broken and now works. Leave out internal changes. Sections are
 `### New` and `### Fixed`; skip one that would be empty.
 
+## 1.11.0
+
+### New
+- **FlareUI**: if you use FlareUI's XP bar, the Default Experience Bar now
+  fills FlareUI's XP section with the liquid, and the Default Reputation Bar
+  fills its reputation section, even as reputation moves from one half of
+  FlareUI's bar to the other. FlareUI's bubble dividers stay on top.
+
 ## 1.10.1
 
 ### Fixed
