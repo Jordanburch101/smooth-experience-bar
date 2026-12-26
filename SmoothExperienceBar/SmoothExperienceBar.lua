@@ -1656,11 +1656,11 @@ local function AttachView(v, target, fill)
     local frame = v.frame
     frame:SetParent(target)
     frame:SetFrameStrata(fill:GetFrameStrata())
-    -- FlareUI's border is one level above its sections and its pip (between the two) a little
-    -- higher. The view goes one level above the section's own fill: under the pip, but level with
-    -- the border, as there is no level between the two.
+    -- FlareUI's border is one level above its sections and its pip a little higher. Sitting at the
+    -- section's own level keeps the child view over the section's fill while letting the border
+    -- (and its bevelled corners) draw cleanly over the view.
     local flare = Flare.sections[target]
-    frame:SetFrameLevel(fill:GetFrameLevel() + (flare and 1 or 10))
+    frame:SetFrameLevel(fill:GetFrameLevel() + (flare and 0 or 10))
     if flare then
         Flare.views[frame] = true
         frame:EnableMouse(not Flare.Faded(target:GetParent()))

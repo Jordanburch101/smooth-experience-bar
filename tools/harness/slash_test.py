@@ -1281,8 +1281,8 @@ flare = G.FlareUI_XPBar
 skin = G.SmoothExperienceBarDefaultFrame
 check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left") and (skin.w, skin.h) == (280, 14)
       and skin.shown and game_text.alpha == 1, "FlareUI: the default bar on its XP section, the game's hidden bar let go")
-check(skin.level == 4 and flare.Left.Text.alpha == 0,
-      "FlareUI: just above the section's fill (level with its border), under its pip; its own XP text hidden")
+check(skin.level == 3 and skin.level < flare.Border.level and flare.Left.Text.alpha == 0,
+      "FlareUI: at the section's level (under its border and pip); its own XP text hidden")
 # FlareUI's bar has square corners: the liquid keeps its shading but drops the round end masks and glass caps.
 square_ends = lua.eval("""function(frame)
     local shade, unmasked, squareCap, textures = false, true, false, 0
