@@ -469,8 +469,10 @@ local function ApplyRounding(v)
     v.shade:SetShown(on)
     if not v.roundL then return end
     -- The masks are 0.625 bar heights wide with the half circle in their outer part (RoundEnd.tga).
-    v.roundL:SetWidth(v.height * 0.625)
-    v.roundR:SetWidth(v.height * 0.625)
+    if roundEnds then
+        v.roundL:SetWidth(v.height * 0.625)
+        v.roundR:SetWidth(v.height * 0.625)
+    end
     if roundEnds == v.rounded then return end
     v.rounded = roundEnds
     v.liquid:SetRoundEnds(roundEnds)
