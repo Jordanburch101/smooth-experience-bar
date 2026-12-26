@@ -1283,6 +1283,20 @@ check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left") a
       and skin.shown and game_text.alpha == 1, "FlareUI: the default bar on its XP section, the game's hidden bar let go")
 check(skin.level == 4 and flare.Left.Text.alpha == 0,
       "FlareUI: just above the section's fill (level with its border), under its pip; its own XP text hidden")
+# FlareUI's bar has square corners: the liquid keeps its shading but drops the round end masks and glass caps.
+square_ends = lua.eval("""function(frame)
+    local shade, unmasked, squareCap, textures = false, true, false, 0
+    for _, r in ipairs(__regions) do
+        if r.parent == frame and r.kind == "Texture" then
+            textures = textures + 1
+            if r.file and r.file:find("Shade$") then shade = r.shown end
+            if r.file and r.file:find("GlassCap$") then squareCap = true end
+            if r.masks and #r.masks > 0 then unmasked = false end
+        end
+    end
+    return shade and unmasked and squareCap and textures > 0
+end""")
+check(square_ends(skin), "FlareUI: the default XP bar has square ends (shaded, unmasked, square glass caps)")
 skin_text_level = lua.eval("""function()
     for _, r in ipairs(__regions) do
         if r.kind == "FontString" and r.parent.parent == SmoothExperienceBarDefaultFrame then return r.parent.level end
@@ -1312,6 +1326,8 @@ run(0.5)
 check(lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Right") and rep().view.frame.shown
       and flare.Right.Text.alpha == 0 and flare.Left.Text.alpha == 0,
       "FlareUI: the reputation bar on its reputation section, each section's text hidden once")
+check(square_ends(G.SmoothExperienceBarReputationFrame),
+      "FlareUI: the reputation bar has square ends too")
 # Edit Mode: samples without a kind. Both stay where they are.
 lua.execute("""
     __flareFill(FlareUI_XPBar.Left, nil, 'XP')
@@ -1356,6 +1372,7 @@ lua.execute("FlareUI_XPBar = nil; __watchedFaction = nil; __fire('UPDATE_FACTION
 run(1.1)
 check(lua.eval("SmoothExperienceBarDefaultFrame.parent == __xpBar") and skin.shown and game_text.alpha == 0
       and flare.Left.Text.alpha == 1, "no FlareUI XP bar: back on the game's XP bar")
+check(rounded(skin), "no FlareUI XP bar: rounded ends are back on the game's XP bar")
 
 print("== separate bar tracking reputation")
 same = lua.eval("function(a, b) return a == b end")

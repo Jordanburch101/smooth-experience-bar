@@ -453,7 +453,8 @@ local function Place(tex, x, w, back)
     tex:Show()
 end
 
--- v.rounded is whether the masks are on the view's textures. The skin view is always rounded; the
+-- v.rounded is whether the end masks are on the view's textures. The skin view is always shaded,
+-- with rounded ends on the game's own bars and square ends on FlareUI's square-ended bar; the
 -- setting is the separate bar's.
 local function ApplyRounding(v)
     local on
@@ -464,17 +465,18 @@ local function ApplyRounding(v)
     else
         on = db.rounding and true or false
     end
+    local roundEnds = on and not v.squareEnds
     v.shade:SetShown(on)
     if not v.roundL then return end
     -- The masks are 0.625 bar heights wide with the half circle in their outer part (RoundEnd.tga).
     v.roundL:SetWidth(v.height * 0.625)
     v.roundR:SetWidth(v.height * 0.625)
-    if on == v.rounded then return end
-    v.rounded = on
-    v.liquid:SetRoundEnds(on)
+    if roundEnds == v.rounded then return end
+    v.rounded = roundEnds
+    v.liquid:SetRoundEnds(roundEnds)
     for _, r in ipairs({ v.frame:GetRegions() }) do
         if r:GetObjectType() == "Texture" then
-            if on then
+            if roundEnds then
                 r:AddMaskTexture(v.roundL)
                 r:AddMaskTexture(v.roundR)
             else
@@ -1665,6 +1667,8 @@ local function AttachView(v, target, fill)
     else
         frame:EnableMouse(true)
     end
+    v.squareEnds = flare and true or false
+    ApplyRounding(v)
     frame:SetScale(1)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
