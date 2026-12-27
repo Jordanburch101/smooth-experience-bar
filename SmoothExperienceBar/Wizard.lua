@@ -26,27 +26,26 @@ local PRESETS = {
 local TEXT_KEYS = { "showLevelTime", "showSessionTime", "showXPHour", "showQuestRested" }
 
 local PLACES = {
-    { key = "separate", label = "Separate bar",
-      desc = "A bar you move and resize anywhere, with session time, XP/hour, completed and rested XP around it." },
-    { key = "default", label = "In the game's bar",
-      desc = "The liquid fills the game's own experience bar, with the time this level and your XP on it." },
+    { key = "separate", label = "Standalone Bar",
+      desc = "A fully customizable bar you can place anywhere you want for tracking XP or Rep." },
+    { key = "default", label = "Default XP/Rep Bars",
+      desc = "Enhance the game's default bars and show relevant stats on them." },
     { key = "both", label = "Both",
-      desc = "The separate bar with all its numbers, and the liquid in the game's bar too." },
+      desc = "Both Default and Standalone Bars at once." },
 }
 local THEMES = { "luxthos", "class", "arcane", "fel", "fire", "frost", "cosmic", "void" }
 local EFFECTS = {
-    { key = "full", label = "Everything", desc = "Every effect, plus glass reflections, a rested glow and rounded liquid." },
-    { key = "balanced", label = "Balanced", desc = "The default: waves, swirl, bubbles, sparkles and lightning." },
-    { key = "calm", label = "Calm", desc = "A smooth fill with no particles, lightning or flashes." },
+    { key = "full", label = "Everything", desc = "Every effect, plus glass reflections, a rested glow, and rounded liquid." },
+    { key = "balanced", label = "Balanced", desc = "The default: waves, swirl, bubbles, sparkles, and lightning." },
+    { key = "calm", label = "Calm", desc = "A smooth fill with no particles, lightning, or flashes." },
 }
 local TEXTS = {
-    { key = "all", label = "All the numbers", desc = "Times, leveling estimate, XP/hour, completed and rested XP" },
-    { key = "none", label = "Just the bar", desc = "Level, XP and percentage inside the bar only" },
+    { key = "all", label = "All the XP stats", desc = "Show all the XP tracking stats on the bar." },
+    { key = "none", label = "Minimal XP stats", desc = "Just Level, XP, and percentage shown on the bar." },
 }
 local REPS = {
-    { key = "standing", label = "Standing colours", desc = "The liquid in the game's colour for your standing" },
-    { key = "theme", label = "Match your theme", desc = "The liquid in the theme you picked" },
-    { key = "off", label = "Leave it as it is", desc = "The game's own reputation bar" },
+    { key = "standing", label = "Standing colours", desc = "Colour the Reputation bar according to your current faction standing." },
+    { key = "theme", label = "Maintain your theme", desc = "Don't change the theme you picked." },
 }
 
 -- XP gains the previews play while the wizard is open, as /seb test does.
@@ -72,7 +71,9 @@ end
 -- The choices as they stand in the settings, so running the wizard again starts from them.
 local function CurrentChoices()
     local get = ns.Core.Get
-    local place = get("bars")
+    local place = not get("defaultBars") and "separate" or get("standaloneBar") and "both" or "default"
+    -- Someone new to the addon starts on Both, though the settings' own default is Default Bars only.
+    if get("setupNew") then place = "both" end
     local effects = "balanced"
     for _, key in ipairs({ "full", "calm", "balanced" }) do
         local match = true
@@ -88,7 +89,7 @@ local function CurrentChoices()
     -- A reputation theme of its own (neither the standing colours nor the experience theme) starts on Match
     -- Your Theme, the closest card, and is kept unless another card is picked (repKeep).
     local repTheme = get("repTheme")
-    local rep = not get("repBar") and "off" or repTheme == ns.Themes.standing and "standing" or "theme"
+    local rep = repTheme == ns.Themes.standing and "standing" or "theme"
     local repKeep = rep == "theme" and repTheme ~= get("theme") and repTheme or nil
     return { place = place, theme = get("theme"), effects = effects, text = text, rep = rep, repKeep = repKeep }
 end
@@ -216,8 +217,8 @@ local BUILD = {}
 function BUILD.welcome(p)
     local title = Font(p, "GameFontNormalHuge", "Welcome", "CENTER")
     title:SetPoint("TOP", 0, -8)
-    local text = Font(p, "GameFontHighlight", "Pick where your experience bar goes, how it looks and what it "
-        .. "shows. It takes about a minute, and every preview is the real bar.", "CENTER")
+    local text = Font(p, "GameFontHighlight", "Pick where your experience bar shows and how it looks. "
+        .. "It takes about a minute, and every preview is the real bar.", "CENTER")
     text:SetPoint("TOP", title, "BOTTOM", 0, -10)
     text:SetWidth(600)
     text:SetWordWrap(true)
@@ -237,8 +238,7 @@ end
 local ACTION_BARS = { w = 1187, h = 144, texBottom = 124 / 128, bar = { x = 170, y = 67, w = 823, h = 13 } }
 
 -- The placement scene, shared with the last page: the separate bar above, and below it the game's
--- action bars, their experience bar filled by the default bar's liquid when chosen and by the game's
--- own fill when not.
+-- action bars, their experience bar filled by the default bar's liquid when chosen and empty when not.
 local function BuildScene()
     local scene = Panel(frame, 760, 200, 0.55)
     scene.bar = Preview(scene, "bar", 0.85, "TOP", 0, -38)
@@ -254,23 +254,17 @@ local function BuildScene()
     tex:SetTexture("Interface\\AddOns\\SmoothExperienceBar\\Media\\ActionBars")
     tex:SetTexCoord(0, 1, 0, A.texBottom)
 
-    -- The experience bar: the game's own fill where nothing draws over it, the default bar's liquid
-    -- when chosen, and the game's segment lines over either.
+    -- The experience bar: the default bar's liquid and the game's segment lines when chosen, else empty.
     local b = A.bar
     local xp = CreateFrame("Frame", nil, art)
     xp:SetSize(b.w, b.h)
     xp:SetPoint("TOPLEFT", b.x, -b.y)
-    local fill = xp:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT")
-    fill:SetPoint("BOTTOMLEFT")
-    fill:SetWidth(b.w * 0.66)
-    fill:SetColorTexture(0.35, 0.16, 0.55, 1)
-    scene.gameFill = { fill }
     scene.skin = ns.Core.NewPreview(xp, "skin", b.w, b.h)
     scene.skin.frame:SetPoint("TOPLEFT")
     previews[#previews + 1] = scene.skin
     local lines = CreateFrame("Frame", nil, xp)
     lines:SetAllPoints()
+    scene.lines = lines
     lines:SetFrameLevel(scene.skin.frame:GetFrameLevel() + 2)
     scene.skin.textFrame:SetFrameLevel(lines:GetFrameLevel() + 1)
     for i = 1, 19 do
@@ -284,13 +278,13 @@ local function BuildScene()
 end
 
 function BUILD.place(p)
-    Heading(p, "Where should the bar go?", "You can show it on its own, inside the game's experience bar, or both.")
+    Heading(p, "Which bars do you want to see?", "The game's default bars, a standalone bar anywhere you want, or both.")
     ui.scene = ui.scene or BuildScene()
     ui.cards.place = Cards(p, PLACES, "place", 245, 84, 0, -258, 12)
 end
 
 function BUILD.theme(p)
-    Heading(p, "Pick a theme", "A few favourites. All 25 are in the settings, and hovering one there shows it on your bar.")
+    Heading(p, "Pick a theme", "A few favourites. All 25 are in the settings, and hovering one there shows live previews.")
     ui.cards.theme = {}
     p.tiles = {}
     for i, key in ipairs(THEMES) do
@@ -304,7 +298,7 @@ function BUILD.theme(p)
 end
 
 function BUILD.effects(p)
-    Heading(p, "How lively should it be?", "Each effect can be turned on or off in the settings later.")
+    Heading(p, "How lively should it be?", "Each effect can be toggled in the settings later.")
     local scene = Panel(p, 760, 150, 0.55)
     scene:SetPoint("TOP", 0, -46)
     p.preview = Preview(scene, "bar", 1.15, "TOP", 0, -68)
@@ -312,7 +306,7 @@ function BUILD.effects(p)
 end
 
 function BUILD.text(p)
-    Heading(p, "What should the separate bar show?", "Each line can be turned on or off on its own in the settings.")
+    Heading(p, "How many stats to show at once?", "Each stat can be edited in the settings.")
     ui.cards.text = Cards(p, TEXTS, "text", 760, 136, 0, -46, 0)
     for i, item in ipairs(TEXTS) do
         local c = ui.cards.text[item.key]
@@ -325,28 +319,11 @@ function BUILD.text(p)
     end
 end
 
--- The game's reputation bar as it is without ours: a flat fill, its text in the middle.
 local REP_BAR_W, REP_BAR_H = 736, 16
 
-local function GameRepBar(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(REP_BAR_W, REP_BAR_H)
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.6)
-    local fill = f:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT")
-    fill:SetPoint("BOTTOMLEFT")
-    fill:SetWidth(REP_BAR_W * 0.35)
-    fill:SetColorTexture(0, 0.6, 0.1, 1)
-    local text = Font(f, "GameFontHighlightSmall", "Stormwind 1,050 / 3,000", "CENTER")
-    text:SetPoint("CENTER")
-    return f
-end
-
 function BUILD.rep(p)
-    Heading(p, "And your reputation bar?", "It shows while you watch a faction: tick Show as Experience Bar "
-        .. "for one in the Reputation panel.")
+    Heading(p, "And your reputation bar?", "You can track reputation with the default and standalone bars. "
+        .. "(tick 'Show as Experience Bar' in your Reputation tab.)")
     ui.cards.rep = Cards(p, REPS, "rep", 760, 76, 0, -46, 0)
     p.previews = {}
     for i, item in ipairs(REPS) do
@@ -356,14 +333,8 @@ function BUILD.rep(p)
         c.desc:ClearAllPoints()
         c.desc:SetPoint("LEFT", c.title, "RIGHT", 10, 0)
         c.desc:SetWidth(0)
-        local bar
-        if item.key == "off" then
-            bar = GameRepBar(c)
-        else
-            p.previews[item.key] = ns.Core.NewRepPreview(c, REP_BAR_W, REP_BAR_H)
-            bar = p.previews[item.key].frame
-        end
-        bar:SetPoint("TOPLEFT", 12, -42)
+        p.previews[item.key] = ns.Core.NewRepPreview(c, REP_BAR_W, REP_BAR_H)
+        p.previews[item.key].frame:SetPoint("TOPLEFT", 12, -42)
     end
 end
 
@@ -422,7 +393,7 @@ function Refresh()
         local scene = ui.scene
         scene.bar.frame:SetShown(choice.place ~= "default")
         scene.skin.frame:SetShown(choice.place ~= "separate")
-        for _, t in ipairs(scene.gameFill) do t:SetShown(choice.place == "separate") end
+        scene.lines:SetShown(choice.place ~= "separate")
         ns.Core.StylePreview(scene.bar, choice.theme, opts, "all")
     end
     if pages.theme then
@@ -483,7 +454,8 @@ end
 -- Apply the choices through the settings controls, so the settings page shows them.
 local function Apply()
     local set = ns.Core.SetSetting
-    set("bars", choice.place)
+    set("standaloneBar", choice.place ~= "default")
+    set("defaultBars", choice.place ~= "separate")
     set("theme", choice.theme)
     for key, value in pairs(Preset(choice.effects)) do set(key, value) end
     if choice.place ~= "default" then
@@ -494,7 +466,6 @@ local function Apply()
     elseif choice.rep == "theme" then
         set("repTheme", choice.repKeep or choice.theme)
     end
-    set("repBar", choice.rep ~= "off")
 end
 
 -- The game's own window: metal border, dark background, gold title, without the portrait, the

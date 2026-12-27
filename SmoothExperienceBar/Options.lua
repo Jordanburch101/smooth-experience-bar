@@ -30,6 +30,7 @@ local SIZE_MIN, SIZE_MAX, SIZE_STEP = 50, 200, 5
 local category, canvas, content, db, defaults
 local rows = {} -- { frame, initializer, height, when, refresh }, in page order
 local registered = {}
+local layoutKit -- what TextLayout.lua's rows take from this file; made in Register
 local watchers = {} -- setting key -> a function to call when it changes, for controls of our own
 local LayoutRows
 
@@ -37,7 +38,7 @@ local LayoutRows
 -- page follows the Experience Bar choice. when is a function saying whether its rows show.
 local section
 -- The settings that decide which rows show; changing one lays the page out again.
-local LAYOUT_KEYS = { bars = true, repBar = true, separateTracks = true }
+local LAYOUT_KEYS = { standaloneBar = true, defaultBars = true, separateTracks = true }
 
 local function Register(key, name)
     local default = defaults[key]
@@ -71,9 +72,9 @@ local function Row(initializer, height, when, setup)
     return AddRow({ frame = frame, initializer = initializer, height = height }, when)
 end
 
-local function Header(text, when)
+local function Header(text, when, tooltip)
     section = when
-    Row(CreateSettingsListSectionHeaderInitializer(text), SECTION_H)
+    Row(CreateSettingsListSectionHeaderInitializer(text, tooltip), SECTION_H)
 end
 
 -- A group inside a section: white text, smaller than a section's, with a faint line after it.
@@ -91,6 +92,8 @@ local function SubHeader(text)
 end
 
 local function Checkbox(key, name, tooltip, when)
+    -- TextLayout.lua lines up XP Text Labels under the default bar's text column.
+    if ns.TextLayout and layoutKit and ns.TextLayout.Checkbox(layoutKit, key, name, tooltip) then return end
     Row(Settings.CreateCheckboxInitializer(Register(key, name), nil, tooltip), nil, when)
 end
 
@@ -106,7 +109,7 @@ local function Slider(key, name, tooltip, minValue, maxValue, step, format)
     Row(Settings.CreateSliderInitializer(Register(key, name), SliderOptions(minValue, maxValue, step, format), tooltip))
 end
 
-local SIZE_TOOLTIP = "Size of this text. 100% is its usual size, which follows the bar's height."
+local SIZE_TOOLTIP = "Size of this text. 100% is normal size, also scaled by Bar Height above."
 local sizeOptions -- shared by every Text Size slider; made on first use, once the Settings API is checked
 
 local function SizeOptions()
@@ -114,9 +117,11 @@ local function SizeOptions()
     return sizeOptions
 end
 
--- One of the separate bar's text lines: whether it shows, and its size beside it, greyed out while
--- the line is off (the game's own checkbox-and-slider row).
+-- One of the Standalone Bar's text lines: whether it shows, and its size beside it.
 local function TextRow(showKey, name, tooltip, sizeKey)
+    -- TextLayout.lua draws the Standalone Bar's text rows (placement controls beside the size); the game's own
+    -- checkbox-and-slider row below is the fallback.
+    if ns.TextLayout and layoutKit and ns.TextLayout.TextRow(layoutKit, showKey, name, tooltip, sizeKey) then return end
     local show, size = Register(showKey, name), Register(sizeKey, name .. " Size")
     if CreateSettingsCheckboxSliderInitializer then
         Row(CreateSettingsCheckboxSliderInitializer(show, name, tooltip, size, SizeOptions(), name .. " Size", SIZE_TOOLTIP))
@@ -177,10 +182,12 @@ local function Dropdown(setting, tooltip, getOptions, when)
 end
 
 -- One of the default bar's texts: what shows there, and its size beside it, greyed out while it
--- shows Nothing. The game has no dropdown-and-slider row, so the slider (the game's own) goes on
+-- "Blank" is selected. The game has no dropdown-and-slider row, so the slider (the game's own) goes on
 -- the dropdown row, with the dropdown narrowed and its arrows left off to make room. A client whose
 -- dropdown row is built differently gets the size on a row of its own under it instead.
 local function SlotRow(key, name, tooltip, getOptions, sizeKey)
+    -- TextLayout.lua draws the default bars' three text positions as one row each, experience and reputation together.
+    if ns.TextLayout and layoutKit and ns.TextLayout.SlotRow(layoutKit, key, name, tooltip, sizeKey) then return end
     local sizeSetting = Register(sizeKey, name .. " Size")
     local options = SizeOptions()
     local row = Row(Settings.CreateDropdownInitializer(Register(key, name), getOptions, tooltip), nil, nil,
@@ -222,35 +229,52 @@ local function SlotRow(key, name, tooltip, getOptions, sizeKey)
     watchers[sizeKey] = function(value) slider:SetValue(value) end
 end
 
--- The fifth argument is whether the row adds search tags; the game asserts it is given, and a
--- canvas has nothing for the search to find.
-local function Button(name, text, onClick, tooltip, when)
-    Row(CreateSettingsButtonInitializer(name, text, onClick, tooltip, false), nil, when)
+-- Buttons sit in three columns. Each column's left edge is measured from the row's left edge.
+local BUTTON_W, COLUMN_X = 180, { 30, 220, 410 }
+
+-- A title over a dropdown, with an optional tooltip on the title.
+local function DropdownLabel(dd, text, tip)
+    local label = dd:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("BOTTOM", dd, "TOP", 0, 5) -- x, y nudge
+    label:SetText(text)
+    if tip and ns.TextLayout then
+        local hit = CreateFrame("Frame", nil, dd) -- invisible, catches the mouse
+        hit:SetAllPoints(label)
+        hit:EnableMouse(true)
+        ns.TextLayout.Tip(hit, text, tip)
+    end
 end
 
--- Which bars are used, as the setup wizard asks it.
-local BARS = {
-    { "separate", "Separate Bar" },
-    { "default", "Default Experience Bar" },
-    { "both", "Both" },
-}
-
-local function BarOptions()
-    local container = Settings.CreateControlTextContainer()
-    for _, bar in ipairs(BARS) do container:Add(bar[1], bar[2]) end
-    return container:GetData()
+-- One row of up to three buttons. Each: { column, name, onClick, tooltip, when (optional) }.
+local function ButtonRow(list, when)
+    local frame = CreateFrame("Frame", nil, content)
+    local buttons = {}
+    for i, b in ipairs(list) do
+        local column, name, onClick, tooltip = b[1], b[2], b[3], b[4]
+        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate") -- the game's red button art
+        button:SetSize(BUTTON_W, 26)
+        button:SetPoint("LEFT", frame, "LEFT", COLUMN_X[column], 0)
+        button:SetText(name)
+        button:SetScript("OnClick", function() onClick() end)
+        if ns.TextLayout then ns.TextLayout.Tip(button, name, tooltip) end
+        buttons[i] = button
+    end
+    local row = AddRow({ frame = frame }, when)
+    -- LayoutRows calls this, so a button with its own condition can hide while the rest of its row stays.
+    row.layout = function()
+        for i, b in ipairs(list) do buttons[i]:SetShown(not b[5] or b[5]()) end
+    end
 end
 
-local function SeparateUsed() return db.bars ~= "default" end
-local function DefaultUsed() return db.bars ~= "separate" end
-local function SeparateOnly() return db.bars == "separate" end
+local function SeparateUsed() return db.standaloneBar end
+local function DefaultUsed() return db.defaultBars end
 local function SeparateTracksRep() return SeparateUsed() and db.separateTracks ~= "xp" end
 -- The reputation theme and text are for either reputation bar.
-local function RepUsed() return db.repBar or SeparateTracksRep() end
+local function RepUsed() return db.defaultBars or SeparateTracksRep() end
 -- A reputation bar shows now (the separate bar set to reputation at max level only counts there).
 local function RepShowing() return ns.Core.RepShowing() end
 
--- What the separate bar tracks.
+-- What the separate bar tracks. -- auto is disabled now
 local TRACKS = {
     { "xp", "Experience" },
     { "rep", "Reputation" },
@@ -380,6 +404,7 @@ function LayoutRows()
             row.frame:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
             row.frame:SetHeight(row.height)
             y = y + row.height + SPACING
+            if row.layout then row.layout() end
         end
     end
     content:SetHeight(y - SPACING + PAD)
@@ -387,123 +412,182 @@ end
 
 function Options.Register(savedDB, defaultValues)
     if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.CreateCheckboxInitializer
-        and CreateSettingsButtonInitializer and CreateSettingsListSectionHeaderInitializer) then
+        and CreateSettingsListSectionHeaderInitializer) then
         return
     end
     db, defaults = savedDB, defaultValues
     local Core = ns.Core
     local title = "Smooth Experience Bar"
-
+    local repText = " (While you're tracking reputation, these options change)."
+	
     BuildPage(title)
     category = Settings.RegisterCanvasLayoutCategory(canvas, title)
 
     -- Which bars show and what each tracks, then how they look, then each bar's own settings.
-    Header("Bars")
-    Dropdown(Register("bars", "Bars"), "Which bars show your experience: a separate bar you move and resize, the "
-        .. "game's own experience bar (or FlareUI's) filled with the liquid, or both. Each has its section below.",
-        BarOptions)
-    Dropdown(Register("separateTracks", "Separate Bar Tracks"), "What the separate bar shows: your experience, "
-        .. "the faction you watch (tick Show as Experience Bar for one in the Reputation panel), or experience "
-        .. "until max level and reputation from then on.", TrackOptions, SeparateUsed)
-    Checkbox("repBar", "Default Reputation Bar", "Fill the game's own reputation bar with the liquid. The game "
-        .. "shows it while you watch a faction: tick Show as Experience Bar for one in the Reputation panel.")
+    Header("Bar Choices",nil,"Select which bars to display.")
+    Checkbox("standaloneBar", "Standalone Bar", "A resizable bar you can place anywhere you want for tracking experience or reputation.")
+    Checkbox("defaultBars", "Default Bars", "Enhance the game's default bars."
+        .. " Untick to hide the Default Bars. \n(FlareUI's bar is controlled by FlareUI's own settings.)")
 
-    Header("Look")
-    Dropdown(Register("theme", "Experience Theme"), "Colours and effects of the experience bars.", ThemeOptions)
-    ColourRow("customQuestColor", "questColor", "Quest Colour", "quest", "Pick the colour of completed quest XP, in "
-        .. "the bar and its numbers. Untick for the theme's.")
-    ColourRow("customRestedColor", "restedColor", "Rested Colour", "rested", "Pick the colour of rested XP, in the "
-        .. "bar and its numbers (inside the default bar the number is in the text's colour). Untick for the theme's.")
-    Dropdown(Register("repTheme", "Reputation Theme"), "Colours and effects of reputation, on the game's "
-        .. "reputation bar and on the separate bar while it tracks reputation. Standing Colours takes the game's "
-        .. "colour for your standing, from red at Hated to green from Friendly up.", RepThemeOptions, RepUsed)
-    Dropdown(Register("font", "Font"), "Font of the bars' text, from the game's own fonts.", FontOptions)
+    Header("General Appearance",nil,"Select a Theme or adjust Fonts and Colors.")
+    Dropdown(Register("theme", "XP Bars Theme"), "Colours and effects of the experience bars.", ThemeOptions)
+    ColourRow("customQuestColor", "questColor", "Quest Colour", "quest", "Specify bar & text colour for your completed-quest XP. "
+        .. "\n\n(Untick to apply the selected theme above).")
+    ColourRow("customRestedColor", "restedColor", "Rested Colour", "rested", "Specify bar & text colour of your rested XP. "
+        .. "\n\n(Untick to apply the selected theme above).")
+    Dropdown(Register("repTheme", "Reputation Theme"), "Bar colours and effects "
+        .. "while tracking reputation. Standing Colours = the game's "
+        .. "reaction colours, red=Hated, yellow=Neutral, green=Friendly.", RepThemeOptions)
+    Dropdown(Register("font", "Font"), "Pick a standard font for this addon's text.", FontOptions)
     Checkbox("fontOutline", "Font Outline", "A dark outline around the text. Untick for a plain drop shadow.")
-    ColourRow("customTextColor", "textColor", "Text Colour", "text", "Pick the colour of the text on every bar, "
-        .. "reputation included. The completed quest and rested numbers around the separate bar keep their own. "
-        .. "Untick for white.")
+    ColourRow("customTextColor", "textColor", "Text Colour", "text", "Specify colour of regular text "
+        .. "(excluding quest/rested XP numbers). "
+        .. "\nUntick for white.")
 
-    Header("Experience")
-    Checkbox("showMaxLevel", "Show at Max Level", "Keep the experience bars visible at max level, showing time "
-        .. "played.")
-    Checkbox("trackedQuestsOnly", "Tracked Quests Only", "Count completed quest XP only for quests on your "
-        .. "quest tracker. On Era and Anniversary the game untracks quests it tracked for you 5 minutes after "
-        .. "their last update, and quests with no objectives can't be tracked.")
-    Checkbox("resetOnReload", "Reset Session on Reload", "Restart the session (its time, XP/hour, and reputation "
-        .. "gained and per hour) on /reload as well as on login.")
+    Header("Stat Tracking",nil,"Controlling tracked stats.")
+    Checkbox("trackedQuestsOnly", "Tracked Quests Only", "Only your tracked quests count towards Completed-Quest XP. "
+        .. "\n\n(Era-Anniversary hint: the game untracks quests it automatically tracked for you, 5 minutes after "
+        .. "their last update, and quests with no objectives can't be tracked.)")
+    Checkbox("resetOnReload", "Reset Session on Reload", "/reload restarts the XP tracking session (Time passed, and XP/Rep gains), "
+        .. "like you just logged in.")
 
-    local repText = " While the bar tracks reputation, its text comes from the Reputation section."
-    Header("Separate Bar", SeparateUsed)
+    Checkbox("questBar", "Completed Quest Bar", "The XP of quests ready to complete, shown as an extension of your "
+        .. "XP inside the XP bars.")
+    Checkbox("restedBar", "Rested Bar", "Your rested XP, shown as the final extension of your XP inside the XP bars.")
+    Checkbox("defaultTooltip", "XP Tooltip", "Mouse-over an XP bar to view all the XP stats together. "
+        .. "\n\n(The Standalone Bar must be locked.)")
+    Checkbox("repTooltip", "Reputation Tooltip", "Mouse-over a reputation bar to see all the Rep tracking stats together."
+        .. "\n\n(The Standalone Bar must be locked.)")
+
+    -- TextLayout.lua: its rows take what they need from here.
+    layoutKit = { db = db, parent = content, Register = Register, Row = Row, AddRow = AddRow,
+        Slider = Slider, Checkbox = Checkbox, SliderOptions = SliderOptions, watchers = watchers,
+        layoutKeys = LAYOUT_KEYS, controlX = CONTROL_X, sizeMin = SIZE_MIN, sizeMax = SIZE_MAX, sizeStep = SIZE_STEP,
+        rows = rows, registered = registered, slotOptions = SlotOptions, repSlotOptions = RepSlotOptions }
+
+	Header("Default Bar Stats", DefaultUsed, "Select stats to show across the Default Bars.")
+    local slotHelp = " At max level, certain stats are naturally hidden."
+    SlotRow("defaultLeft", "Left Text", "Text shown on the left end of the xp bar." .. slotHelp, SlotOptions, "defaultLeftSize")
+    SlotRow("defaultCentre", "Centre Text", "Text shown in the middle of the xp bar." .. slotHelp, SlotOptions,
+        "defaultCentreSize")
+    SlotRow("defaultRight", "Right Text", "Text shown on the right end of the xp bar." .. slotHelp, SlotOptions, "defaultRightSize")
+    Checkbox("defaultLabels", "XP Text Labels", "Label the values displayed on the Default Bars: i.e. 'Rested:' in 'Rested: X%' "
+        .. "\n\nUntick for unlabeled numbers (units unchanged).")
+    -- The reputation bar's text rows are drawn with the experience bar's above (TextLayout.lua).
+    local repSlotHelp = " of the default rep bar while tracking rep."
+        .. "\n\n(Certain stats are naturally hidden at Fully-Exalted.)"
+    SlotRow("repLeft", "Left Text", "Text shown on the left" .. repSlotHelp, RepSlotOptions, "repLeftSize")
+    SlotRow("repCentre", "Centre Text", "Text shown in the middle"
+        .. repSlotHelp, RepSlotOptions,
+        "repCentreSize")
+    SlotRow("repRight", "Right Text", "Text shown on the right" .. repSlotHelp, RepSlotOptions, "repRightSize")
+
+    Header("Standalone Bar",SeparateUsed, "A fully customizable XP/Rep bar to place anywhere on screen.")
+
+	local lockRow = Row(Settings.CreateCheckboxInitializer(Register("locked", "Lock Bar"), nil,
+        "Untick, to move the bar by dragging it or to resize it from the corner-grip."))
+    -- ClickToggle.lua: a dropdown beside the checkbox, for the click that locks and unlocks the bar. It is our
+    -- own, so it stays usable whether the box is ticked or not.
+    if ns.RepToggle then
+        local setting = Register("lockToggleClick", "Toggle lock with click")
+        local dd = CreateFrame("DropdownButton", nil, lockRow.frame, "WowStyle2DropdownTemplate")
+        dd:SetPoint("LEFT", lockRow.frame, "CENTER", CONTROL_X + 44, 0)
+        dd:SetWidth(BUTTON_W)
+        DropdownLabel(dd, "Toggle Shortcut")
+        dd:SetupMenu(function(_, root)
+            for _, option in ipairs(ns.RepToggle.Options()) do
+                root:CreateHighlightRadio(option.label, function() return db.lockToggleClick == option.value end,
+                    function() setting:SetValue(option.value) end)
+            end
+        end)
+        if ns.TextLayout then
+            ns.TextLayout.Tip(dd, "Toggle lock with click", "Lock or unlock the Standalone Bar by clicking "
+                .. "on it with this shortcut.\n(Same as checkbox)")
+        end
+        lockRow.refresh = function() dd:GenerateMenu() end
+        watchers.lockToggleClick = lockRow.refresh
+    end
+    -- RepToggle.lua: a checkbox to show reputation on the Standalone Bar, and a click shortcut that does the same.
+    if ns.RepToggle then
+        Register("separateTracks", "Track Reputation") -- so Copy Settings includes it
+        local click = Register("repToggleClick", "Toggle XP/Rep")
+        local f = CreateFrame("Frame", nil, content)
+
+        local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("LEFT", f, "LEFT", 37, 0)
+        label:SetText("Track Reputation")
+
+        local check = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+        check:SetSize(30, 30)
+        check:SetPoint("LEFT", f, "CENTER", CONTROL_X, 0)
+
+        local dd = CreateFrame("DropdownButton", nil, f, "WowStyle2DropdownTemplate")
+        dd:SetPoint("LEFT", f, "CENTER", CONTROL_X + 44, 0)
+        dd:SetWidth(BUTTON_W)
+        dd:SetupMenu(function(_, root)
+            for _, o in ipairs(ns.RepToggle.Options()) do
+                root:CreateHighlightRadio(o.label, function() return db.repToggleClick == o.value end,
+                    function() click:SetValue(o.value) end)
+            end
+        end)
+
+        local function Sync() check:SetChecked(ns.Core.StandaloneRepActive()) end
+        check:SetScript("OnClick", function()
+            ns.RepToggle.Toggle()
+            Sync() -- puts the tick back if nothing changed
+        end)
+        if ns.TextLayout then
+            ns.TextLayout.Tip(check, "Toggle Reputation", "Manually toggle between XP/Rep on the Standalone Bar.")
+            ns.TextLayout.Tip(dd, "Toggle XP/Rep", "Swap between XP/Rep on the Standard Bar by clicking on it "
+			.. "with this shortcut.")
+        end
+        watchers.separateTracks = Sync
+        watchers.repToggleClick = function() dd:GenerateMenu() end
+        AddRow({ frame = f }, SeparateUsed).refresh = function()
+            Sync()
+            dd:GenerateMenu()
+        end
+    end
+    -- For both experience bars, so it shows whichever bars are selected.
+    Checkbox("showMaxLevel", "Show XP at Max", "Show XP bars with time-played instead of XP at max level."
+	.. "\n\n(Irrelevant to Reputation tracking)")
+
     SubHeader("Size & Position")
-    Checkbox("locked", "Lock Bar", "Untick to move the bar by dragging it and resize it from the corner grip.")
-    Slider("scale", "Scale", "Size of the whole bar, text included.", 0.4, 1.5, 0.05, "%.2f")
-    Slider("width", "Width", "Bar width. Also set by dragging the corner grip while unlocked.", 200, 1600, 10, "%d")
-    Slider("height", "Height", "Bar height; text scales with it.", 16, 60, 1, "%d")
-    Button("Reset Position & Size", "Reset", Core.ResetPosition, "Move the bar back to the top of the screen at its default size.")
-    SubHeader("Text in the Bar")
-    TextRow("showLevelText", "Level", "Your level on the left of the bar." .. repText, "levelSize")
-    TextRow("showXPText", "XP", "Current and max XP, and the XP still to go, in the middle of the bar." .. repText,
-        "xpSize")
-    TextRow("showPctText", "Percentage", "How far through the level you are, on the right of the bar." .. repText,
-        "pctSize")
-    SubHeader("Lines Around the Bar")
-    TextRow("showLevelTime", "Time This Level", "Played time at this level above the bar (total played at max "
-        .. "level). While the bar tracks reputation: reputation gained this session.", "levelTimeSize")
-    TextRow("showSessionTime", "Session Time", "Time since you logged in, above the bar.", "sessionTimeSize")
-    TextRow("showXPHour", "Leveling Time & XP/Hour", "Estimated time to level from this session's XP rate, under "
-        .. "the bar. While the bar tracks reputation: the time to the next standing and reputation per hour.",
+    if ns.TextLayout then ns.TextLayout.SizeRows(layoutKit) end
+    Slider("scale", "Scale", "Size of everything: Bar, Text, Texture, and Animations.", 0.4, 1.5, 0.05, "%.2f")
+    Slider("height", "Height", "Bar height \n(Text scales with it).", 16, 60, 1, "%d")
+    Slider("width", "Width", "Bar width in pixels, before scaling.\n\nManually edit by dragging the corner-grip while unlocked.", 200, 1600, 10, "%d")
+    if ns.TextLayout then ns.TextLayout.WidthRows(layoutKit) end
+    ButtonRow({ { 2, "Reset Position & Size", Core.ResetPosition, "Move the bar back to the top of the screen at its default size." } })
+    SubHeader("Standalone Bar Stats")
+    TextRow("showLevelText", "Level", "Display your current level." .. repText, "levelSize")
+    TextRow("showXPText", "XP", "Current/Max XP and the (Deficit)." .. repText, "xpSize")
+    TextRow("showPctText", "Percentage", "How far through the level you are." .. repText, "pctSize")
+    TextRow("showLevelTime", "Time This Level", "Played time at this level (total-played at max "
+        .. "level). \n*(While tracking reputation: shows rep gained this session.)", "levelTimeSize")
+    TextRow("showSessionTime", "Session Time", "Time since you logged in.", "sessionTimeSize")
+    TextRow("showXPHour", "Leveling Time & XP/Hour", "Estimated time to level from this session's XP rate. "
+        .. "*(While tracking reputation: shows rep/hr gains and estimated time to the next standing.)",
         "xpHourSize")
-    TextRow("showQuestRested", "Completed & Rested", "Completed quest XP and rested XP as a percentage of the "
-        .. "level, under the bar. While the bar tracks reputation: what is left to Exalted.", "questRestedSize")
-    SubHeader("Bar")
-    Checkbox("questBar", "Completed Quest Bar", "The XP of quests ready to turn in, shown after your XP in the bar.")
-    Checkbox("restedBar", "Rested Bar", "Your rested XP, shown after your XP (and completed quests) in the bar.")
-    Checkbox("rounding", "Rounded Liquid", "Shade the top and bottom of the bar so the liquid looks round.")
-    Checkbox("segments", "Segmented Bar", "Divide the bar into 20 segments, like the game's experience bar.")
-    Checkbox("hideBlizzardBar", "Hide Default Experience Bar", "Hide the game's own experience bar. Not while "
-        .. "Default Reputation Bar is on: the game keeps its reputation bar with it. FlareUI's XP bar is turned off "
-        .. "in FlareUI's own settings.",
-        function() return SeparateOnly() and not db.repBar end)
-    SubHeader("Fade")
-    Checkbox("fadeIdle", "Fade When Idle", "Fade the bar after a while. Hover over it to reveal it; it also "
-        .. "comes back when you gain XP (or reputation, while it tracks reputation), in or out of combat.")
-    Slider("fadeDelay", "Fade After", "Seconds since the last gain or hover before the bar fades.",
+    TextRow("showQuestRested", "Completed & Rested", "Completed-quest XP and rested XP as a percentage of the "
+        .. "level quota. (100% = the entire level) \n*(While tracking reputation: shows the deficit from Exalted.)", "questRestedSize")
+    SubHeader("Standalone Bar Extras")
+    Checkbox("rounding", "Pill-Shaped Bar", "Like the default bar; add depth by shading the top and bottom of the bar, and round-off the ends.")
+    Checkbox("segments", "Segmented Bar", "Divide the bar into 20 segments, like the default experience bar.")
+    SubHeader("Fade Out")
+    Checkbox("fadeIdle", "Fade When Idle", "Fade the standalone bar after a set delay. \nIt reappears on point-gain (xp/rep)"
+        .. "or mouse-over.")
+    Slider("fadeDelay", "Fade After", "Fade delay, following the last point-gain or mouse-over.",
         2, 30, 1, "%ds")
-    Slider("fadeOpacity", "Faded Opacity", "How visible the bar stays once faded. 0% hides it until you hover over it.",
+    Slider("fadeOpacity", "Faded Opacity", "Bar visibility once faded.",
         0, 90, 5, "%d%%")
 
-    Header("Default Experience Bar", DefaultUsed)
-    local slotHelp = " Time This Level, Time to Level and XP/Hour come from your played time and this session's XP."
-    SlotRow("defaultLeft", "Left Text", "What shows on the left of the bar." .. slotHelp, SlotOptions, "defaultLeftSize")
-    SlotRow("defaultCentre", "Centre Text", "What shows in the middle of the bar. While anything shows "
-        .. "there, the game's own XP text is hidden so the two do not overlap." .. slotHelp, SlotOptions,
-        "defaultCentreSize")
-    SlotRow("defaultRight", "Right Text", "What shows on the right of the bar." .. slotHelp, SlotOptions, "defaultRightSize")
-    Checkbox("defaultLabels", "Text Labels", "Name each number, as in \"Time this level: 2h 13m\". "
-        .. "Untick for just the numbers (XP/hour keeps a short /h).")
-    Checkbox("defaultQuestBar", "Completed Quest Bar", "The XP of quests ready to turn in, shown after your XP in the bar.")
-    Checkbox("defaultRestedBar", "Rested Bar", "Your rested XP, shown after your XP (and completed quests) in the bar.")
-    Checkbox("defaultTooltip", "Tooltip",
-        "Hover the bar for the rest of the numbers: completed and rested XP, session time, XP/hour and the time to level.")
-
-    -- The text in either reputation bar: the game's, and the separate bar while it tracks reputation.
-    Header("Reputation", RepUsed)
-    local repSlotHelp = " On the game's reputation bar, and in the separate bar while it tracks reputation."
-        .. " Reputation, Percentage and To Next Standing are left out at the top standing."
-    SlotRow("repLeft", "Left Text", "What shows on the left of the bar." .. repSlotHelp, RepSlotOptions, "repLeftSize")
-    SlotRow("repCentre", "Centre Text", "What shows in the middle of the bar. While anything shows there, "
-        .. "the game's own reputation text is hidden so the two do not overlap." .. repSlotHelp, RepSlotOptions,
-        "repCentreSize")
-    SlotRow("repRight", "Right Text", "What shows on the right of the bar." .. repSlotHelp, RepSlotOptions, "repRightSize")
-    Checkbox("repTooltip", "Tooltip", "Hover a reputation bar for your standing, reputation, what is left to "
-        .. "the next standing and to Exalted, and this session's gains, time and reputation per hour.")
-
-    Header("Animation")
+    Header("All Bar Effects",nil,"Effects and Animations for all modified bars." )
     Slider("speed", "Fill Speed", "How quickly the liquid flows to its new level.", 0.5, 2, 0.1, "%.1fx")
-    Checkbox("waves", "Liquid Waves", "Wobbling liquid front that sloshes and ripples on gains.")
+    Checkbox("waves", "Liquid Waves", "Wobbling liquid surface that sloshes and ripples on point gains.")
     Checkbox("swirl", "Magic Swirl", "Glowing veins, clouds and light drifting inside the liquid.")
     Checkbox("bubbles", "Bubbles", "Bubbles rising through the liquid.")
-    Checkbox("sparkles", "Sparkles", "Motes thrown off by gains, quest turn-ins, level-ups and new standings.")
+    Checkbox("sparkles", "Sparkles", "Motes cast off by point gains, quest turn-ins, level-ups and new standings.")
     Checkbox("ambient", "Ambient Particles", "Embers, snow, spores, stars and the like from themes that have them.")
     Checkbox("lightning", "Lightning", "Faint flashes in the liquid at rest that build into a storm with big or rapid gains.")
     Checkbox("restedGlow", "Rested Glow", "A soft glow in the liquid while you have rested XP.")
@@ -512,42 +596,115 @@ function Options.Register(savedDB, defaultValues)
 
     -- Settings are saved per character. Pick another character, then copy their settings onto this one.
     -- The first character starts out chosen: with no value in the list the game shows "Custom".
-    Header("Profile")
+    Header("Profiles",nil,"Custom character profiles and Defaults.")
+    local DEFAULT = Core.DEFAULT_PROFILE
+    local function ProfileName(key) return key == DEFAULT and "Default Profile" or key end
+    local function HasCustomDefault() return ns.ProfileDefault and ns.ProfileDefault.HasCustom() end
+
     local copy = { copyFrom = Core.OtherProfiles()[1] or "" }
-    local copySetting = Settings.RegisterAddOnSetting(category, ADDON_NAME .. "_copyFrom", "copyFrom", copy, "string",
-        "Copy Settings From", "")
-    Dropdown(copySetting, "Settings are saved per character (this is " .. Core.ProfileKey() .. "). Pick another character here, then press Copy.",
-        function()
-            local container = Settings.CreateControlTextContainer()
-            local others = Core.OtherProfiles()
-            if #others == 0 then
-                container:Add("", "No other characters yet")
-            end
-            for _, key in ipairs(others) do
-                container:Add(key, key)
-            end
-            return container:GetData()
-        end)
-    Button("Copy Settings", "Copy", function()
-        if copy.copyFrom ~= "" then Core.CopyProfile(copy.copyFrom) end
-    end, "Replace this character's settings with the chosen character's.")
 
-    Header("Preview & Reset")
-    Button("Preview XP Gain", "Gain", function() Core.Test("gain") end, "Simulate an XP gain. Does not touch your real XP.")
-    Button("Preview Quest Turn-In", "Turn In", function() Core.Test("turnin") end, "Simulate completing and turning in a quest.")
-    Button("Preview Level-Up", "Level Up", function() Core.Test("level") end, "Simulate a level-up.")
-    Button("Preview Reputation Gain", "Gain", function() Core.Test("rep") end,
-        "Simulate a reputation gain with the watched faction. Does not touch your real reputation.", RepShowing)
-    Button("Preview New Standing", "Standing Up", function() Core.Test("standing") end,
-        "Simulate reaching the next standing with the watched faction.", RepShowing)
-    Button("Stop Preview", "Stop", function() Core.Test("off") end, "Return the bars to your real XP and reputation.")
-    Button("Reset Session", "Reset", Core.ResetSession, "Restart the session: its time, XP/hour, and reputation "
-        .. "gained and per hour.")
-    Button("Setup Wizard", "Open", function() ns.Wizard.Open() end,
-        "Pick where the bars go, their themes, effects and text again, with live previews.")
-    Button("What's New", "Open", function() ns.WhatsNew.Open() end,
-        "What changed in this version and the ones before (also /seb changes).")
+    -- What the dropdown lists: the custom Default Profile once there is one, then the other characters.
+    local function ProfileList()
+        local keys = Core.OtherProfiles()
+        if HasCustomDefault() then table.insert(keys, 1, DEFAULT) end
+        return keys
+    end
 
+    -- The dropdown in the middle column, with its label over it.
+    local pick = CreateFrame("Frame", nil, content)
+    local dropdown = CreateFrame("DropdownButton", nil, pick, "WowStyle2DropdownTemplate")
+    dropdown:SetPoint("BOTTOMLEFT", pick, "BOTTOMLEFT", COLUMN_X[2], 0)
+    dropdown:SetWidth(BUTTON_W)
+    DropdownLabel(dropdown, "Edit Profiles", "Pick the profile you want to copy or delete.")
+    dropdown:SetDefaultText("No other profiles yet")
+    dropdown:SetupMenu(function(_, root)
+        for _, key in ipairs(ProfileList()) do
+            root:CreateHighlightRadio(ProfileName(key), function() return copy.copyFrom == key end,
+                function() copy.copyFrom = key end)
+        end
+    end)
+    if ns.TextLayout then ns.TextLayout.Tip(dropdown, "Edit Profiles", "Settings are saved per character (You're on " .. Core.ProfileKey()
+        .. " now).\n\nPick a profile here, then press Copy or Delete.") end
+
+    -- Keeps the choice if it is still listed, otherwise takes the first that is.
+    local function RefreshProfiles()
+        local keys, found = ProfileList(), false
+        for _, key in ipairs(keys) do
+            if key == copy.copyFrom then found = true end
+        end
+        if not found then copy.copyFrom = Core.OtherProfiles()[1] or keys[1] or "" end
+        dropdown:GenerateMenu()
+    end
+    AddRow({ frame = pick, height = 44 }).refresh = RefreshProfiles
+
+    -- The game's own confirmation boxes.
+    StaticPopupDialogs["SMOOTHXP_DELETE_PROFILE"] = {
+        text = "Delete the profile for %s? This cannot be undone.",
+        button1 = DELETE, button2 = CANCEL,
+        OnAccept = function(_, key)
+            Core.DeleteProfile(key)
+            RefreshProfiles()
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+    StaticPopupDialogs["SMOOTHXP_RESET_DEFAULT"] = {
+        text = "Are you sure you want to reset the Default profile new characters start with?",
+        button1 = RESET, button2 = CANCEL,
+        OnAccept = function()
+            ns.ProfileDefault.Clear()
+            RefreshProfiles()
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+
+    local profileButtons = {
+        { 2, "Copy Settings", function()
+            if copy.copyFrom ~= "" then Core.CopyProfile(copy.copyFrom) end
+        end, "Replace this character's settings with the chosen profile's." },
+        { 3, "Delete Profile", function()
+            local key = copy.copyFrom
+            if key == DEFAULT then
+                StaticPopup_Show("SMOOTHXP_RESET_DEFAULT")
+            elseif key ~= "" then
+                StaticPopup_Show("SMOOTHXP_DELETE_PROFILE", key, nil, key)
+            end
+        end, "Delete the chosen character's profile. Choosing Default Profile resets it to the addon's "
+            .. "original settings." },
+    }
+    -- ProfileDefault.lua: the settings new characters start from.
+    if ns.ProfileDefault then
+        profileButtons[3] = { 1, "New Default Profile", function()
+            ns.ProfileDefault.Save()
+            RefreshProfiles()
+        end, "Make this character's current bar settings, the default for every new "
+            .. "character with this addon.\nProfiles you already have are not changed." }
+    end
+    ButtonRow(profileButtons)
+
+    -- Columns: Stop, the experience previews, the reputation previews.
+    Header("Troubleshooting",nil,"Testing animations and more")
+    ButtonRow({
+        { 1, "Stop Preview", function() Core.Test("off") end, "Stop simulating effects and return to normal function." },
+        { 2, "Preview XP Gain", function() Core.Test("gain") end, "Visually simulate an XP gain. Does not touch your real XP." },
+        { 3, "Preview Reputation Gain", function() Core.Test("rep") end,
+            "Simulate rep gain with the watched faction. Does not touch your real reputation.", RepShowing },
+    })
+    ButtonRow({
+        { 2, "Preview Quest Turn-In", function() Core.Test("turnin") end, "Simulate completing and turning in a quest." },
+        { 3, "Preview New Standing", function() Core.Test("standing") end, "Simulate reaching the next faction standing.",
+            RepShowing },
+    })
+    ButtonRow({ { 2, "Preview Level-Up", function() Core.Test("level") end, "Simulate a level-up." } })
+    AddRow({ frame = CreateFrame("Frame", nil, content) }) -- an empty row as a gap
+    ButtonRow({
+        { 1, "Reset Session", Core.ResetSession, "Restart the session: its time, XP/hour, and reputation gained and per hour." },
+        { 2, "Setup Wizard", function() ns.Wizard.Open() end,
+            "Pick where the bars go, their themes, effects and text again, with live previews." },
+        { 3, "What's New", function() ns.WhatsNew.Open() end,
+            "What changed in this version and the ones before (also /seb changes)." },
+    })
+
+    if ns.TextLayout then ns.TextLayout.WheelRows(layoutKit) end -- Ctrl/Shift + wheel on the game's sliders
     LayoutRows()
     Settings.RegisterAddOnCategory(category)
 end

@@ -51,13 +51,13 @@ local DEFAULTS = {
     height = 30,
     locked = true,
     showMaxLevel = false,
-    hideBlizzardBar = false,
     fadeIdle = false,        -- the separate bar fades after a while, back on hover and XP gains
     fadeDelay = 10,          -- seconds before it fades
     fadeOpacity = 0,         -- percent it fades to (0: gone until hovered)
-    -- Which bars show: "separate" (the bar you move and resize), "default" (the one drawn over the
-    -- game's own XP bar) or "both".
-    bars = "separate",
+    -- Which bars show: the Standalone Bar (the one you move and resize), and the game's own XP and reputation
+    -- bars with the liquid drawn over them. With defaultBars off, the game's bars are hidden.
+    standaloneBar = false,
+    defaultBars = true,
 
     -- The default bar's own settings; the separate bar's lines are the show* below.
     -- What shows on its left, in the middle and on its right: a key from SKIN_SLOTS.
@@ -69,11 +69,9 @@ local DEFAULTS = {
     defaultRightSize = 100,
     defaultLabels = true,    -- "Time this level: 2h 13m", or just "2h 13m"
     defaultTooltip = true,
-    defaultQuestBar = true,  -- the completed quest XP segment after the fill
-    defaultRestedBar = true, -- the rested XP segment
 
-    questBar = true,         -- the separate bar's completed quest XP segment
-    restedBar = true,        -- and its rested XP segment
+    questBar = true,         -- the completed quest XP segment after the fill, on both XP bars
+    restedBar = true,        -- and the rested XP segment
     trackedQuestsOnly = false, -- completed quest XP counts only quests on the quest tracker
 
     showLevelText = true,    -- the level on the left of the separate bar
@@ -315,7 +313,10 @@ local function ApplyTextSize(v)
         elseif s.point == "RIGHT" then
             x = x - (v.insetR or 0)
         end
-        t.fs:SetPoint(s.point, v.frame, s.relPoint, x, s.y * k + (size - base) * (s.grow or 0))
+        -- TextLayout.lua places the separate bar's text; the original anchoring is the fallback.
+        if not (ns.TextLayout and ns.TextLayout.Place(v, t)) then
+            t.fs:SetPoint(s.point, v.frame, s.relPoint, x, s.y * k + (size - base) * (s.grow or 0))
+        end
     end
 end
 
@@ -352,8 +353,8 @@ ApplySegments(main)
 -- Hidden at max level (unless kept there); each view also has its own setting.
 local barsWanted = true
 
-local function SeparateWanted() return db.bars ~= "default" end
-local function SkinWanted() return db.bars ~= "separate" end
+local function SeparateWanted() return db.standaloneBar end
+local function SkinWanted() return db.defaultBars end
 
 -- The other bar drawing on the separate bar (Reputation.lua, while it tracks reputation), or nil
 -- while it shows XP. Its Shown() says whether the bar shows; Fill() is how full it is.
@@ -766,6 +767,7 @@ local function UpdateSessionTexts()
     SetText("levelTime", maxed and ("Time played: " .. stats.played) or ("Time this level: " .. stats.levelTime))
     SetText("sessionTime", "Time this session: " .. stats.session)
     SetText("levelInText", string.format("Leveling in: %s (%s XP/Hour)", stats.toLevel, stats.hourly))
+    if ns.TextLayout then ns.TextLayout.Refresh() end -- draws the separate bar's texts over the above
     RenderSkinTexts()
 end
 
@@ -819,6 +821,26 @@ local function PctText()
     return string.format("%s%%", Round1(A.fill * 100))
 end
 
+-- The separate bar's experience texts for TextLayout.lua, which draws them: its choice -> the text, each as
+-- UpdateSessionTexts and RenderText write it for a bar of their own. Empty before there is data to show.
+local function StandaloneXPTexts(v)
+    local texts = {}
+    local level, cur, mx = GetData()
+    if not level then return texts end
+    texts.level = "Level " .. A.level
+    texts.xp = XPText()
+    texts.percent = PctText()
+    texts.questRested = maxed and "" or string.format("Completed: |cFF%s%s%%|r - Rested: |cFF%s%s%%|r",
+        v.theme.questText, Round1(T.quest / T.max * 100), v.theme.restedText, Round1(T.rested / T.max * 100))
+    if cdb and cdb.startTime then
+        local stats = SessionStats(cur, mx)
+        texts.levelTime = maxed and ("Time played: " .. stats.played) or ("Time this level: " .. stats.levelTime)
+        texts.session = "Time this session: " .. stats.session
+        texts.toLevel = maxed and "" or string.format("Leveling in: %s (%s XP/Hour)", stats.toLevel, stats.hourly)
+    end
+    return texts
+end
+
 -- What the default bar can show on its left, in the middle and on its right (Left, Centre and Right
 -- in its settings). text(v, stats, labels) gives the text; stats is nil before the session starts.
 local function Labelled(labels, label, value)
@@ -826,7 +848,7 @@ local function Labelled(labels, label, value)
 end
 
 local SKIN_SLOTS = {
-    { key = "none", name = "Nothing", text = function() return "" end },
+    { key = "none", name = "Blank", text = function() return "" end },
     { key = "levelTime", name = "Time This Level", text = function(_, s, labels)
         if not s then return "" end
         if maxed then return Labelled(labels, "Time played: ", s.played) end
@@ -915,6 +937,7 @@ local function RenderText(force)
                 v.theme.questText, Round1(T.quest / T.max * 100), v.theme.restedText, Round1(T.rested / T.max * 100)))
         end
     end
+    if ns.TextLayout then ns.TextLayout.Refresh() end -- draws the separate bar's texts over the above
     RenderSkinTexts(not force)
 end
 
@@ -929,11 +952,7 @@ local function RenderView(v)
     -- show both); without the quest segment the rested one starts at the fill.
     local showQuest, showRested = true, true
     if not v.preview then
-        if v.skinned then
-            showQuest, showRested = db.defaultQuestBar, db.defaultRestedBar
-        else
-            showQuest, showRested = db.questBar, db.restedBar
-        end
+        showQuest, showRested = db.questBar, db.restedBar
     end
     local quest = showQuest and A.quest or 0
     local questW = min(quest, 1 - A.fill) * w
@@ -1250,10 +1269,9 @@ local function BlizzardBars()
     return list
 end
 
--- Drawn over the default bar, the bar lives inside it, so hiding it would hide ours too. The game keeps its
--- reputation bar in the same frames, so the reputation bar drawn there keeps them too.
+-- The game's bars show only while we draw on them (Default Bars).
 local function HideWanted()
-    return db.hideBlizzardBar and not SkinWanted() and not db.repBar
+    return not db.defaultBars
 end
 
 local function ApplyBlizzardBar()
@@ -1523,9 +1541,10 @@ local function TooltipRow(label, value)
     GameTooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
 end
 
-local function ShowSkinTooltip(frame)
+local function ShowXPTooltip(frame)
     if not db.defaultTooltip then return end
-    GameTooltip:SetOwner(frame, "ANCHOR_TOP")
+    -- At the mouse cursor on the Standalone Bar, above the game's bar.
+    GameTooltip:SetOwner(frame, frame == bar and "ANCHOR_CURSOR_LEFT" or "ANCHOR_TOP")
     GameTooltip:AddLine("Level " .. T.level, 1, 1, 1)
     if maxed then
         GameTooltip:AddLine("Max Level", 1, 0.82, 0)
@@ -1557,6 +1576,7 @@ local function ShowSkinTooltip(frame)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Right-click for settings", 0.62, 0.62, 0.62)
+    if ns.RepToggle then ns.RepToggle.AddHint(frame) end
     GameTooltip:Show()
 end
 
@@ -1568,7 +1588,7 @@ local function SkinView()
     frame:Hide()
     frame:EnableMouse(true)
     frame:SetScript("OnMouseUp", OpenSettingsOnRightClick)
-    frame:SetScript("OnEnter", ShowSkinTooltip)
+    frame:SetScript("OnEnter", ShowXPTooltip)
     frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
     skin = NewView(frame, barWidth, barHeight, true)
     frame:SetScript("OnSizeChanged", function(_, w, h)
@@ -1762,7 +1782,7 @@ local function Unskin()
 end
 
 -- Runs on login, when either bar option changes and every second while it is on, so the skin view
--- follows the game swapping or resizing its XP bar. verbose reports the outcome in chat.
+-- follows the game swapping or resizing its XP bar. verbose reports in chat why it could not be drawn.
 function ApplySkin(verbose)
     ApplyBlizzardBar()
     if not SkinWanted() then
@@ -1784,12 +1804,12 @@ function ApplySkin(verbose)
     end
     local v = SkinView()
     local frame = v.frame
-    local textStrata, textLevel, root
+    local root
     if target ~= skinTarget or fill ~= skinFill then
         MuteGameTexts(xpTexts, false)
         xpTexts.list = FindGameTexts(target)
         skinTarget, skinFill = target, fill
-        textStrata, textLevel, root = AttachView(v, target, fill)
+        root = select(3, AttachView(v, target, fill))
         ShowViews()
     end
     if w ~= v.width or h ~= v.height then frame:SetSize(w, h) end
@@ -1802,12 +1822,6 @@ function ApplySkin(verbose)
         RenderBar()
         UpdateSessionTexts()
         RenderText(true)
-    end
-    if verbose then
-        local name = target.GetDebugName and target:GetDebugName() or "the default experience bar"
-        local rootName = root and root.GetDebugName and root:GetDebugName() or "?"
-        Print(string.format("Drawing over %s (%dx%d); text at %s %d above %s.", name,
-            floor(w + 0.5), floor(h + 0.5), textStrata or "?", textLevel or 0, rootName))
     end
 end
 
@@ -1851,10 +1865,14 @@ bar:SetScript("OnEnter", function(self)
     fader:Show()
     if db.locked then
         -- Lent to another bar (reputation): its tooltip.
-        if lentTo and lentTo.Tooltip then lentTo.Tooltip(self) end
+        if lentTo then
+            if lentTo.Tooltip then lentTo.Tooltip(self) end
+        else
+            ShowXPTooltip(self)
+        end
         return
     end
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetOwner(self, "ANCHOR_CURSOR_LEFT")
     GameTooltip:AddLine("Smooth Experience Bar")
     GameTooltip:AddLine("Drag to move", 1, 1, 1)
     GameTooltip:AddLine("Drag the corner to resize", 1, 1, 1)
@@ -1942,9 +1960,13 @@ local SETTING_APPLY = {
     height = ApplySize,
     locked = ApplyLock,
     showMaxLevel = function() Refresh() end,
-    hideBlizzardBar = ApplyBlizzardBar,
-    -- Says in chat where the default bar is drawn, or why it is not, when it is newly turned on.
-    bars = function()
+    standaloneBar = function()
+        ShowViews()
+        RenderBar()
+        UpdateSessionTexts()
+    end,
+    -- Says in chat why the default bar could not be drawn, when it is newly turned on.
+    defaultBars = function()
         ApplySkin(SkinWanted() and not skinTarget)
         ShowViews()
         RenderBar()
@@ -1954,13 +1976,11 @@ local SETTING_APPLY = {
     defaultCentre = ApplySkinTexts,
     defaultRight = ApplySkinTexts,
     defaultLabels = ApplySkinTexts,
-    defaultQuestBar = RenderBar,
-    defaultRestedBar = RenderBar,
     questBar = RenderBar,
     restedBar = RenderBar,
     trackedQuestsOnly = function() QueueQuestScan(true) end,
     defaultTooltip = function()
-        if skin and GameTooltip:IsOwned(skin.frame) then GameTooltip:Hide() end
+        if GameTooltip:IsOwned(bar) or (skin and GameTooltip:IsOwned(skin.frame)) then GameTooltip:Hide() end
     end,
     showLevelText = UpdateSessionTexts,
     showXPText = UpdateSessionTexts,
@@ -2107,10 +2127,23 @@ function Core.OtherProfiles()
     return keys
 end
 
--- Copy another character's settings onto this character. Everything but the position goes through
+-- Stands for the custom Default Profile in the settings page's list. No character key can match it.
+Core.DEFAULT_PROFILE = "*default"
+
+-- Removes another character's saved profile.
+function Core.DeleteProfile(key)
+    if key == profileKey or not profiles[key] then return end
+    profiles[key] = nil
+    DEFAULT_CHAT_FRAME:AddMessage("|cffa070ffSmoothXP|r Deleted the profile for " .. key .. ".")
+end
+
+-- Copy another profile's settings onto this character. Everything but the position goes through
 -- its settings control, so the page and the bar follow as if the player had set each one.
 function Core.CopyProfile(key)
-    local src = profiles[key]
+    local isDefault = key == Core.DEFAULT_PROFILE
+    -- DEFAULTS already has the custom default laid over it (ProfileDefault.lua).
+    local src
+    if isDefault then src = DEFAULTS else src = profiles[key] end
     if not src then return end
     db.point = CopyValue(src.point or DEFAULTS.point)
     ApplyPosition()
@@ -2118,7 +2151,7 @@ function Core.CopyProfile(key)
     for setting in pairs(SKIN_TEXTS) do values[setting] = ValidSlot(src, setting) end
     for k, v in pairs(Validated(src)) do values[k] = v end
     ns.Options.SetAll(values)
-    DEFAULT_CHAT_FRAME:AddMessage("|cffa070ffSmoothXP|r Copied settings from " .. key .. ".")
+    DEFAULT_CHAT_FRAME:AddMessage("|cffa070ffSmoothXP|r Copied settings from " .. (isDefault and "the Default Profile" or key) .. ".")
 end
 
 function Core.ResetSession()
@@ -2295,6 +2328,20 @@ local function MigrateBars(profile)
         profile.defaultCentre = profile.defaultXPText and "xp" or "none"
     end
     profile.defaultLevelTime, profile.defaultXPText = nil, nil
+    -- The Bar Selection dropdown and the two default bar checkboxes became two checkboxes. Someone who had
+    -- either default bar modified gets Default Bars.
+    if profile.bars ~= nil or profile.repBar ~= nil then
+        if profile.standaloneBar == nil then profile.standaloneBar = profile.bars ~= "default" end
+        if profile.defaultBars == nil then
+            profile.defaultBars = profile.bars == "default" or profile.bars == "both" or profile.repBar == true
+        end
+    end
+    -- A saved profile from before any bar setting existed had the Standalone Bar only: keep it, as the
+    -- defaults for new players are different.
+    if next(profile) and profile.standaloneBar == nil and profile.defaultBars == nil then
+        profile.standaloneBar, profile.defaultBars = true, false
+    end
+    profile.bars, profile.repBar, profile.hideBlizzardBar = nil, nil, nil
 end
 
 bar:SetScript("OnEvent", function(self, event, arg1, arg2)
@@ -2312,6 +2359,9 @@ bar:SetScript("OnEvent", function(self, event, arg1, arg2)
         profiles = root.profiles
         for _, profile in pairs(profiles) do MigrateBars(profile) end
         if root.legacy then MigrateBars(root.legacy) end
+        if type(root.newCharacterDefault) == "table" then MigrateBars(root.newCharacterDefault) end
+        -- ProfileDefault.lua lays the account's saved new-character default over DEFAULTS, before any profile is made.
+        if ns.ProfileDefault then ns.ProfileDefault.Apply(root) end
         local oldPrefix, realm
         profileKey, oldPrefix, realm = CharacterKeys()
         local newToAddon = not next(profiles) and not root.legacy
@@ -2334,7 +2384,9 @@ bar:SetScript("OnEvent", function(self, event, arg1, arg2)
         end
         if not profiles[profileKey] then
             local profile = {}
-            for k, v in pairs(root.legacy or {}) do profile[k] = CopyValue(v) end
+            -- A custom default replaces the old account-wide settings, which stay saved as a fallback.
+            local seed = type(root.newCharacterDefault) ~= "table" and root.legacy or {}
+            for k, v in pairs(seed) do profile[k] = CopyValue(v) end
             profiles[profileKey] = profile
         end
         db, cdb = profiles[profileKey], SmoothExperienceBarCharDB
@@ -2354,7 +2406,9 @@ bar:SetScript("OnEvent", function(self, event, arg1, arg2)
             if db[k] == nil then db[k] = CopyValue(v) end
         end
         if not ns.Themes.list[db.theme] then db.theme = DEFAULTS.theme end
-        if db.bars ~= "default" and db.bars ~= "both" then db.bars = "separate" end
+        for _, key in ipairs({ "standaloneBar", "defaultBars" }) do
+            if type(db[key]) ~= "boolean" then db[key] = DEFAULTS[key] end
+        end
         for setting in pairs(SKIN_TEXTS) do db[setting] = ValidSlot(db, setting) end
         for k, v in pairs(Validated(db)) do db[k] = v end
         for _, fn in ipairs(onLoaded) do fn(db) end
@@ -2456,7 +2510,8 @@ C_Timer.NewTicker(1, function()
     if refreshPending then Refresh() end
     if SkinWanted() then ApplySkin() end
     -- Keep an open tooltip's times and XP current.
-    if skin and GameTooltip:IsShown() and GameTooltip:IsOwned(skin.frame) then ShowSkinTooltip(skin.frame) end
+    if skin and GameTooltip:IsShown() and GameTooltip:IsOwned(skin.frame) then ShowXPTooltip(skin.frame) end
+    if not lentTo and db.locked and GameTooltip:IsShown() and GameTooltip:IsOwned(bar) then ShowXPTooltip(bar) end
     if bar:IsShown() or (skin and skin.frame:IsShown()) then UpdateSessionTexts() end
 end)
 
@@ -2475,7 +2530,7 @@ local HELP = {
     "/seb test quest - add completed quest XP, /seb test turnin to hand it in",
     "/seb test rested - add rested XP",
     "/seb test off - back to live data",
-    "/seb skin - show the liquid in the game's own experience bar too, or the separate bar only again",
+    "/seb skin - enhance the game's default bars",
     "/seb setup - open the setup wizard",
     "/seb changes - what's new in this version and the ones before",
 }
@@ -2506,8 +2561,8 @@ SlashCmdList.SMOOTHEXPERIENCEBAR = function(input)
     elseif cmd == "changes" then
         if ns.WhatsNew then ns.WhatsNew.Open() end
     elseif cmd == "skin" then
-        Core.SetSetting("bars", SkinWanted() and "separate" or "both")
-        if not SkinWanted() then Print("Back to a separate bar.") end
+        Core.SetSetting("defaultBars", not SkinWanted())
+        Print(SkinWanted() and "Default bars on." or "Default bars hidden.")
     else
         for _, line in ipairs(HELP) do Print(line) end
     end
@@ -2568,7 +2623,6 @@ ns.Bar = {
     AddValidator = function(fn) validators[#validators + 1] = fn end,
     OnLoaded = function(fn) onLoaded[#onLoaded + 1] = fn end,
     OnWorld = function(fn) onWorld[#onWorld + 1] = fn end,
-    ApplyBlizzardBar = ApplyBlizzardBar,
     SetSeparateOwner = SetSeparateOwner,
     ShowViews = ShowViews,
     WakeBar = WakeBar,
@@ -2579,6 +2633,7 @@ ns.Bar = {
     NewView = NewView,
     ApplyRounding = ApplyRounding,
     ApplyTextSize = ApplyTextSize,
+    StandaloneXPTexts = StandaloneXPTexts,
     ResolveTheme = ResolveTheme,
     Place = Place,
     Spring = Spring,
