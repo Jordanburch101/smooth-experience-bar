@@ -55,7 +55,7 @@ local DEFAULTS = {
     fadeDelay = 10,          -- seconds before it fades
     fadeOpacity = 0,         -- percent it fades to (0: gone until hovered)
     -- Which bars show: the Standalone Bar (the one you move and resize), and the game's own XP and reputation
-    -- bars with the liquid drawn over them. With defaultBars off, the game's bars are hidden.
+    -- bars with the liquid drawn over them. With defaultBars off, the game's bars are left unmodified.
     standaloneBar = false,
     defaultBars = true,
 
@@ -1269,9 +1269,9 @@ local function BlizzardBars()
     return list
 end
 
--- The game's bars show only while we draw on them (Default Bars).
+-- TESTING: return false -never hide the default bars. Can remove this whole block if satisfied. -Was: return not db.defaultBars
 local function HideWanted()
-    return not db.defaultBars
+    return false
 end
 
 local function ApplyBlizzardBar()
@@ -2562,7 +2562,7 @@ SlashCmdList.SMOOTHEXPERIENCEBAR = function(input)
         if ns.WhatsNew then ns.WhatsNew.Open() end
     elseif cmd == "skin" then
         Core.SetSetting("defaultBars", not SkinWanted())
-        Print(SkinWanted() and "Default bars on." or "Default bars hidden.")
+        Print(SkinWanted() and "Default bars on." or "Unmodified Default Bars.")
     else
         for _, line in ipairs(HELP) do Print(line) end
     end
