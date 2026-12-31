@@ -1283,20 +1283,21 @@ check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left") a
       and skin.shown and game_text.alpha == 1, "FlareUI: the default bar on its XP section, the game's hidden bar let go")
 check(skin.level == 3 and skin.level < flare.Border.level and flare.Left.Text.alpha == 0,
       "FlareUI: at the section's level (under its border and pip); its own XP text hidden")
-# FlareUI's bar has square corners: the liquid keeps its shading but drops the round end masks and glass caps.
+# FlareUI's bar has square corners: the liquid keeps its shading but drops the round end masks, and all four glass
+# caps (light and dark, at each end) are the square ones.
 square_ends = lua.eval("""function(frame)
-    local shade, unmasked, squareCap, textures = false, true, false, 0
+    local shade, unmasked, squareCaps, roundCaps = false, true, 0, 0
     for _, r in ipairs(__regions) do
         if r.parent == frame and r.kind == "Texture" then
-            textures = textures + 1
             if r.file and r.file:find("Shade$") then shade = r.shown end
-            if r.file and r.file:find("GlassCap$") then squareCap = true end
+            if r.file and r.file:find("GlassCapRound") then roundCaps = roundCaps + 1
+            elseif r.file and r.file:find("GlassCap") then squareCaps = squareCaps + 1 end
             if r.masks and #r.masks > 0 then unmasked = false end
         end
     end
-    return shade and unmasked and squareCap and textures > 0
+    return shade and unmasked and squareCaps == 4 and roundCaps == 0
 end""")
-check(square_ends(skin), "FlareUI: the default XP bar has square ends (shaded, unmasked, square glass caps)")
+check(square_ends(skin), "FlareUI: the default XP bar has square ends (shaded, unmasked, all four glass caps square)")
 skin_text_level = lua.eval("""function()
     for _, r in ipairs(__regions) do
         if r.kind == "FontString" and r.parent.parent == SmoothExperienceBarDefaultFrame then return r.parent.level end
