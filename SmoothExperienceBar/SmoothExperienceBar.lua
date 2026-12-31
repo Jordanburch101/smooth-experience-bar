@@ -1325,6 +1325,16 @@ function Flare.Faded(flare)
     return (flare:GetAlpha() or 1) <= 0.05
 end
 
+-- FlareUI's border is one level above its sections, where our views go. It moves up one, still under
+-- the pip two levels above it, so that its bevelled corners draw over the liquid. It stays there when
+-- our views leave: over the sections and under the pip is where FlareUI wants it.
+function Flare.RaiseBorder(flare, level)
+    local border = flare.Border
+    if type(border) == "table" and border.SetFrameLevel and border:GetFrameLevel() < level then
+        border:SetFrameLevel(level)
+    end
+end
+
 -- FlareUI's Bubbles: dividers drawn on the section itself, each a dark line with a light one beside
 -- it (section.Bubbles[i] = { dark, light }), so the liquid over the section covers them. A view on a
 -- section draws the same lines where FlareUI has them, over the liquid and under the text; on any
@@ -1658,12 +1668,13 @@ local function AttachView(v, target, fill)
     local frame = v.frame
     frame:SetParent(target)
     frame:SetFrameStrata(fill:GetFrameStrata())
-    -- FlareUI's border is one level above its sections and its pip a little higher. Sitting at the
-    -- section's own level keeps the child view over the section's fill while letting the border
-    -- (and its bevelled corners) draw cleanly over the view.
+    -- Over FlareUI's section the view goes one level up. The client draws the textures of frames at
+    -- one level together, by layer, so at the section's own level FlareUI's fill, rested and quest
+    -- colours and gain flash would show through the view.
     local flare = Flare.sections[target]
-    frame:SetFrameLevel(fill:GetFrameLevel() + (flare and 0 or 10))
+    frame:SetFrameLevel(fill:GetFrameLevel() + (flare and 1 or 10))
     if flare then
+        Flare.RaiseBorder(target:GetParent(), frame:GetFrameLevel() + 1)
         Flare.views[frame] = true
         frame:EnableMouse(not Flare.Faded(target:GetParent()))
     else
