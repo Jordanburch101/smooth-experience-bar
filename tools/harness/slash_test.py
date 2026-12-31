@@ -1262,6 +1262,7 @@ lua.execute("""
     flare.Border:SetFrameLevel(flare:GetFrameLevel() + 3)
     local pip = CreateFrame('Frame', nil, flare)
     pip:SetFrameLevel(flare:GetFrameLevel() + 5)
+    flare.Pip = pip -- (a texture on this frame in FlareUI)
     function __flareFill(s, kind, text)
         if text == nil then s:Hide() return end
         s:SetSize(280, 14)
@@ -1281,8 +1282,10 @@ flare = G.FlareUI_XPBar
 skin = G.SmoothExperienceBarDefaultFrame
 check(lua.eval("SmoothExperienceBarDefaultFrame.parent == FlareUI_XPBar.Left") and (skin.w, skin.h) == (280, 14)
       and skin.shown and game_text.alpha == 1, "FlareUI: the default bar on its XP section, the game's hidden bar let go")
-check(skin.level == 3 and skin.level < flare.Border.level and flare.Left.Text.alpha == 0,
-      "FlareUI: at the section's level (under its border and pip); its own XP text hidden")
+# Never two at one level: the client draws those together by layer, FlareUI's fill over our background.
+flare_levels = lambda view: (flare.Left.level, view.level, flare.Border.level, flare.Pip.level)
+check(flare_levels(skin) == (3, 4, 5, 6) and flare.Left.Text.alpha == 0,
+      f"FlareUI: over the section, under its border and pip {flare_levels(skin)}; its own XP text hidden")
 # FlareUI's bar has square corners: the liquid keeps its shading but drops the round end masks, and all four glass
 # caps (light and dark, at each end) are the square ones.
 square_ends = lua.eval("""function(frame)
@@ -1329,6 +1332,8 @@ check(lua.eval("SmoothExperienceBarReputationFrame.parent == FlareUI_XPBar.Right
       "FlareUI: the reputation bar on its reputation section, each section's text hidden once")
 check(square_ends(G.SmoothExperienceBarReputationFrame),
       "FlareUI: the reputation bar has square ends too")
+check(flare_levels(G.SmoothExperienceBarReputationFrame) == (3, 4, 5, 6),
+      f"FlareUI: and the same levels {flare_levels(G.SmoothExperienceBarReputationFrame)}")
 # Edit Mode: samples without a kind. Both stay where they are.
 lua.execute("""
     __flareFill(FlareUI_XPBar.Left, nil, 'XP')
