@@ -6,6 +6,13 @@ is none. Write for players: what they can now do or see, and what was
 broken and now works. Leave out internal changes. Sections are
 `### New` and `### Fixed`; skip one that would be empty.
 
+## 1.11.1
+
+### Fixed
+- **FlareUI**: the liquid in FlareUI's XP and reputation sections now has
+  square ends to match FlareUI's bar, and sits under its border, so the
+  border's corners draw cleanly over it.
+
 ## 1.11.0
 
 ### New
