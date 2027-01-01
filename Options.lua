@@ -444,7 +444,7 @@ function Options.Register(savedDB, defaultValues)
     ColourRow("customRestedColor", "restedColor", "Rested Colour", "rested", "Specify bar & text colour of your rested XP. "
         .. "\n\n(Untick to apply the selected theme above).")
     Dropdown(Register("repTheme", "Reputation Theme"), "Bar colours and effects "
-        .. "while tracking reputation. Standing Colours = the game's "
+        .. "while tracking reputation.\nStanding Colours = the game's "
         .. "reaction colours, red=Hated, yellow=Neutral, green=Friendly.", RepThemeOptions)
     Dropdown(Register("font", "Font"), "Pick a standard font for this addon's text.", FontOptions)
     Checkbox("fontOutline", "Font Outline", "A dark outline around the text. Untick for a plain drop shadow.")
@@ -476,24 +476,24 @@ function Options.Register(savedDB, defaultValues)
         layoutKeys = LAYOUT_KEYS, controlX = CONTROL_X, sizeMin = SIZE_MIN, sizeMax = SIZE_MAX, sizeStep = SIZE_STEP,
         rows = rows, registered = registered, slotOptions = SlotOptions, repSlotOptions = RepSlotOptions }
 
-    ToggleHeader("defaultBars", "Enhanced Default Bar", DefaultUsed, "Select stats to show across the Default Bars.",
+    ToggleHeader("defaultBars", "Enhanced Default Bars", DefaultUsed, "Modify the game's default XP/Rep bars with animations, effects, and more stats.",
         "Enhance the game's standard XP/Rep bars or leave them as default. "
-        .. "\n(FlareUI's bar is controlled by FlareUI's own settings.)")
-    local slotHelp = " At max level, certain stats are naturally hidden."
+        .. "\n\n(FlareUI's bar is controlled by FlareUI's own settings.)")
+    local slotHelp = "\n\n(At max level, certain stats are naturally hidden.)"
     SlotRow("defaultLeft", "Left Text", "Text shown on the left end of the xp bar." .. slotHelp, SlotOptions, "defaultLeftSize")
     SlotRow("defaultCentre", "Centre Text", "Text shown in the middle of the xp bar." .. slotHelp, SlotOptions,
         "defaultCentreSize")
     SlotRow("defaultRight", "Right Text", "Text shown on the right end of the xp bar." .. slotHelp, SlotOptions, "defaultRightSize")
-    Checkbox("defaultLabels", "XP Text Labels", "Label the values displayed on the Default Bars: i.e. 'Rested:' in 'Rested: X%' "
+    Checkbox("defaultLabels", "XP Text Labels", "Label the values on the Default Bars: i.e. 'Rested:' in 'Rested: X%' "
         .. "\n\nUntick for unlabeled numbers (units unchanged).")
     -- The reputation bar's text rows are drawn with the experience bar's above (TextLayout.lua).
     local repSlotHelp = " of the default rep bar while tracking rep."
-        .. "\n\n(Certain stats are naturally hidden at Fully-Exalted.)"
-    SlotRow("repLeft", "Left Text", "Text shown on the left" .. repSlotHelp, RepSlotOptions, "repLeftSize")
+        .. "\n\n(Certain stats are naturally hidden at fully-Exalted.)"
+    SlotRow("repLeft", "Left Text", "Text shown on the left end" .. repSlotHelp, RepSlotOptions, "repLeftSize")
     SlotRow("repCentre", "Centre Text", "Text shown in the middle"
         .. repSlotHelp, RepSlotOptions,
         "repCentreSize")
-    SlotRow("repRight", "Right Text", "Text shown on the right" .. repSlotHelp, RepSlotOptions, "repRightSize")
+    SlotRow("repRight", "Right Text", "Text shown on the right end" .. repSlotHelp, RepSlotOptions, "repRightSize")
 
     ToggleHeader("standaloneBar", "Standalone Bar", SeparateUsed, "A fully customizable XP/Rep bar to place anywhere on screen.",
         "A resizable bar you can place anywhere you want for tracking experience or reputation.")
@@ -522,46 +522,38 @@ function Options.Register(savedDB, defaultValues)
         watchers.lockToggleClick = lockRow.refresh
     end
     -- RepToggle.lua: a checkbox to show reputation on the Standalone Bar, and a click shortcut that does the same.
-    if ns.RepToggle then
-        Register("separateTracks", "Track Reputation") -- so Copy Settings includes it
-        local click = Register("repToggleClick", "Toggle XP/Rep")
-        local f = CreateFrame("Frame", nil, content)
+if ns.RepToggle then
+    Register("separateTracks", "Track Reputation") -- so Copy Settings includes it
+    local click = Register("repToggleClick", "Toggle XP/Rep")
 
-        local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("LEFT", f, "LEFT", 37, 0)
-        label:SetText("Track Reputation")
-
-        local check = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-        check:SetSize(30, 30)
-        check:SetPoint("LEFT", f, "CENTER", CONTROL_X, 0)
-
-        local dd = CreateFrame("DropdownButton", nil, f, "WowStyle2DropdownTemplate")
-        dd:SetPoint("LEFT", f, "CENTER", CONTROL_X + 44, 0)
-        dd:SetWidth(BUTTON_W)
-        dd:SetupMenu(function(_, root)
-            for _, o in ipairs(ns.RepToggle.Options()) do
-                root:CreateHighlightRadio(o.label, function() return db.repToggleClick == o.value end,
-                    function() click:SetValue(o.value) end)
-            end
+    -- The box shows what the bar is doing now; ticking it runs the same toggle as the shortcut.
+    local shown = Settings.RegisterProxySetting(category, ADDON_NAME .. "_repShown", "boolean",
+        "Track Reputation", false,
+        function() return ns.Core.StandaloneRepActive() and true or false end,
+        function(value)
+            if value ~= (ns.Core.StandaloneRepActive() and true or false) then ns.RepToggle.Toggle() end
         end)
+    local row = Row(Settings.CreateCheckboxInitializer(shown, nil,
+        "Manually toggle between XP/Rep on the Standalone Bar."), nil, SeparateUsed)
 
-        local function Sync() check:SetChecked(ns.Core.StandaloneRepActive()) end
-        check:SetScript("OnClick", function()
-            ns.RepToggle.Toggle()
-            Sync() -- puts the tick back if nothing changed
-        end)
-        if ns.TextLayout then
-            ns.TextLayout.Tip(check, "Toggle Reputation", "Manually toggle between XP/Rep on the Standalone Bar.")
-            ns.TextLayout.Tip(dd, "Toggle XP/Rep", "Swap between XP/Rep on the Standard Bar by clicking on it "
-			.. "with this shortcut.")
+    local dd = CreateFrame("DropdownButton", nil, row.frame, "WowStyle2DropdownTemplate")
+    dd:SetPoint("LEFT", row.frame, "CENTER", CONTROL_X + 44, 0)
+    dd:SetWidth(BUTTON_W)
+    dd:SetupMenu(function(_, root)
+        for _, o in ipairs(ns.RepToggle.Options()) do
+            root:CreateHighlightRadio(o.label, function() return db.repToggleClick == o.value end,
+                function() click:SetValue(o.value) end)
         end
-        watchers.separateTracks = Sync
-        watchers.repToggleClick = function() dd:GenerateMenu() end
-        AddRow({ frame = f }, SeparateUsed).refresh = function()
-            Sync()
-            dd:GenerateMenu()
-        end
+    end)
+    if ns.TextLayout then
+        ns.TextLayout.Tip(dd, "Toggle XP/Rep", "Swap between XP/Rep on the Standalone Bar by clicking on it "
+            .. "with this shortcut.")
     end
+
+    row.refresh = function() dd:GenerateMenu() end
+    watchers.repToggleClick = row.refresh
+    watchers.separateTracks = function() shown:NotifyUpdate() end
+end
     SubHeader("Size & Position")
     if ns.TextLayout then ns.TextLayout.SizeRows(layoutKit) end
     Slider("scale", "Scale", "Size of everything: Bar, Text, Texture, and Animations.", 0.4, 1.5, 0.05, "%.2f")
@@ -591,8 +583,8 @@ function Options.Register(savedDB, defaultValues)
 	Checkbox("glass", "Glass Tube", "Reflections along the bar, as if it were a glass tube.")
 	
     SubHeader("Fading")
-    Slider("bgOpacity", "Background Opacity", "The standalone bar's background, completed quest XP and rested XP.", 0, 100, 1, "%d%%")
-    Slider("fgOpacity", "Foreground Opacity", "The standalone bar's fill, effects, shading and segment lines. Text is not affected.", 0, 100, 1, "%d%%")
+    Slider("bgOpacity", "Background Opacity", "How visible the background of the bar is, including completed-quest and rested XP extensions.", 0, 100, 1, "%d%%")
+    Slider("fgOpacity", "Foreground Opacity", "How visible the filled portion of the bar is, including animations and details. \nText unaffected.", 0, 100, 1, "%d%%")
     Checkbox("fadeIdle", "Fade When Idle", "Fade the standalone bar after a set delay. \nIt reappears on point-gain (xp/rep)"
         .. "or mouse-over.")
     Slider("fadeDelay", "Fade After", "Fade delay, following the last point-gain or mouse-over.",
@@ -600,7 +592,7 @@ function Options.Register(savedDB, defaultValues)
     Slider("fadeOpacity", "Faded Opacity", "Bar visibility once faded.",
         0, 90, 5, "%d%%")
 
-    Header("All Bar Effects",nil,"Effects and Animations for all modified bars." )
+    Header("Bar Effects",nil,"Effects and Animations for all modified bars." )
     Checkbox("flash", "Level-Up Flash", "Flash the bar when you level up or reach a new standing.")
 	Checkbox("restedGlow", "Rested Glow", "A soft glow in the liquid while you have rested XP.")
     Checkbox("waves", "Liquid Waves", "Wobbling liquid surface that sloshes and ripples on point gains.")
@@ -677,7 +669,7 @@ function Options.Register(savedDB, defaultValues)
     local profileButtons = {
         { 2, "Copy Settings", function()
             if copy.copyFrom ~= "" then Core.CopyProfile(copy.copyFrom) end
-        end, "Replace this character's settings with the chosen profile's." },
+        end, "Apply the settings from the chosen profile, to your current character." },
         { 3, "Delete Profile", function()
             local key = copy.copyFrom
             if key == DEFAULT then
@@ -685,40 +677,40 @@ function Options.Register(savedDB, defaultValues)
             elseif key ~= "" then
                 StaticPopup_Show("SMOOTHXP_DELETE_PROFILE", key, nil, key)
             end
-        end, "Delete the chosen character's profile. Choosing Default Profile resets it to the addon's "
-            .. "original settings." },
+        end, "Delete the selected profile.\n\nDeleting 'Default Profile' resets the profile that new characters start with, "
+            .. "to the addon's original settings." },
     }
     -- ProfileDefault.lua: the settings new characters start from.
     if ns.ProfileDefault then
         profileButtons[3] = { 1, "New Default Profile", function()
             ns.ProfileDefault.Save()
             RefreshProfiles()
-        end, "Make this character's current bar settings, the default for every new "
-            .. "character with this addon.\nProfiles you already have are not changed." }
+        end, "Save your current settings, as the default for new "
+            .. "characters to begin with.\n\nExisting character profiles are not changed.\n(can be easily undone.)" }
     end
     ButtonRow(profileButtons)
 
     -- Columns: Stop, the experience previews, the reputation previews.
     Header("Troubleshooting",nil,"Testing animations and more")
     ButtonRow({
-        { 1, "Stop Preview", function() Core.Test("off") end, "Stop simulating effects and return to normal function." },
-        { 2, "Preview XP Gain", function() Core.Test("gain") end, "Visually simulate an XP gain. Does not touch your real XP." },
+        { 1, "Stop Preview", function() Core.Test("off") end, "Stop simulating effects and return to reality.\n\nOr don't.\nI don't tell you what to do." },
+        { 2, "Preview XP Gain", function() Core.Test("gain") end, "Visually simulate XP gains.\n\nFor testing purposes; but it also feels good to press." },
         { 3, "Preview Reputation Gain", function() Core.Test("rep") end,
-            "Simulate rep gain with the watched faction. Does not touch your real reputation.", RepShowing },
+            "Visually simulate rep gains with the watched faction.\n\nIf only it were this easy.", RepShowing },
     })
     ButtonRow({
-        { 2, "Preview Quest Turn-In", function() Core.Test("turnin") end, "Simulate completing and turning in a quest." },
-        { 3, "Preview New Standing", function() Core.Test("standing") end, "Simulate reaching the next faction standing.",
+        { 2, "Preview Quest Turn-In", function() Core.Test("turnin") end, "Visually simulate completing and turning in a quest.\n\nWas that supposed to be hard??" },
+        { 3, "Preview New Standing", function() Core.Test("standing") end, "Visually simulate reaching the next faction standing.\n\nPretend they love you already.",
             RepShowing },
     })
-    ButtonRow({ { 2, "Preview Level-Up", function() Core.Test("level") end, "Simulate a level-up." } })
+    ButtonRow({ { 2, "Preview Level-Up", function() Core.Test("level") end, "Simulate a level-up.\n\nDing!\n\nYou wish." } })
     AddRow({ frame = CreateFrame("Frame", nil, content) }) -- an empty row as a gap
     ButtonRow({
-        { 1, "Reset Session", Core.ResetSession, "Restart the session: its time, XP/hour, and reputation gained and per hour." },
+        { 1, "Reset Session", Core.ResetSession, "Restart this session's Time and XP/Rep rates.\n\nCan also be done via /reload with the setting enabled in Stat Tracking." },
         { 2, "Setup Wizard", function() ns.Wizard.Open() end,
-            "Pick where the bars go, their themes, effects and text again, with live previews." },
+            "Use the walk-through guide with live previews again, to choose which bars, themes, effects and displayed stats, are enabled." },
         { 3, "What's New", function() ns.WhatsNew.Open() end,
-            "What changed in this version and the ones before (also /seb changes)." },
+            "What changed in this version and the ones before it (/seb changes).\n\nThe human who typed this says hi.\nI hope you enjoy my new layout." },
     })
 
     if ns.TextLayout then ns.TextLayout.WheelRows(layoutKit) end -- Ctrl/Shift + wheel on the game's sliders

@@ -607,7 +607,7 @@ end
 -- The title over the grid, then one page row for each of the top, middle and bottom texts.
 local function MakeTiers(h)
     local head = CreateFrame("Frame", nil, h.parent)
-	local WHERE = { "on the left side of", "in the middle of", "on the right side of" }
+	local WHERE = { "on the left half of", "in the middle of", "on the right half of" }
     for column = 1, 3 do
         local title = head:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("CENTER", head, "LEFT", KitX(column) + KIT_W / 2, 2)
@@ -616,7 +616,7 @@ local function MakeTiers(h)
         hit:SetAllPoints(title)
         hit:EnableMouse(true)
 		Tip(hit, function() return title:GetText() end, "Select up to 3 stats to display " .. WHERE[column]
-		.. " the Standalone Bar. \n\n(Toggle the Standalone Bar between XP/Rep to edit the other stats here.)")
+		.. " the Standalone Bar, to begin with. \n\n(Toggle the Standalone Bar between XP/Rep to edit the other stats here.)")
     end
     SetTitles(RepMode())
     h.AddRow({ frame = head, height = 20 })
@@ -887,8 +887,8 @@ function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
         get = function() return tonumber(db[sizeKey]) or 100 end,
         set = function(n) sizeSetting:SetValue(n) end,
         min = h.sizeMin, max = h.sizeMax, snap = SIZE_STEP, unit = "%",
-        tipTitle = "Text Size", tipText = "Size of the chosen text, after the bar scaling settings, "
-            .. "above. \n\nClick/Hold the arrows, or Ctrl/Shift+Scroll on the box to adjust.",
+        tipTitle = "Text Size", tipText = "Size of the chosen text, after the bar scaling settings, above."
+            .. "\n\nClick/Hold the arrows, or Ctrl/Shift+Scroll on the box to adjust.",
     })
     size.Place(KR1, 0)
     local sizeLabel = Caption(KR1, "Size", "BOTTOM", size.box, "TOP", 4)
@@ -1027,9 +1027,9 @@ local function MakeGrid(h)
     end
     RowLabel(g.xpSize, "XP Text Size", 12, "Size of each text on the Default Experience Bar.")
     RowLabel(g.xpText, "XP Bar Stats", nil, "Choose up to 3 XP stats to display on the Default Experience Bar."
-        .. "\n\n(The timed stats are based on your current logged-in Session.)")
+        .. "\n\n(At max level, certain stats aren't available.)")
     RowLabel(g.repText, "Rep Bar Stats", nil, "Choose up to 3 Rep stats to display on the Default Reputation Bar."
-        .. "\n\n(At Level cap, certain stats are naturally hidden.)")
+        .. "\n\n(Certain stats aren't available if you're fully exalted.)")
     RowLabel(g.repSize, "Rep Text Size", 12, "Size of each text on the Default Reputation Bar.")
     return g
 end
@@ -1090,7 +1090,7 @@ local function SizeSlider(h, parent, x, sizeKey, sizeSetting, title)
     return { Sync = Sync, Set = Set, SetEnabled = function(on) slider:SetEnabled(on) end }
 end
 
--- One bar's half of a column: its text dropdown and its size slider. tip: a function giving the tooltip, as it is filled in later.
+-- One bar's half of a column: its text dropdown and its size slider.
 local function SlotSide(h, textRow, sizeRow, column, key, name, tip, sizeKey, choices, group)
     local db = h.db
     local setting = h.Register(key, name)
@@ -1156,9 +1156,9 @@ function TA.SlotRow(h, key, name, tooltip, sizeKey)
                 return out
             end
         end
-        local xpSide = SlotSide(h, grid.xpText, grid.xpSize, column, key, "Experience Bar " .. title .. " Text",
+        local xpSide = SlotSide(h, grid.xpText, grid.xpSize, column, key, title .. " XP Text",
             function() return entry.xpTip end, sizeKey, Choices(ns.Core.SkinSlots, XP_TIPS), XP_GROUP)
-        local repSide = SlotSide(h, grid.repText, grid.repSize, column, repKey, "Reputation Bar " .. title .. " Text",
+        local repSide = SlotSide(h, grid.repText, grid.repSize, column, repKey, title .. " Reputation Text",
             function() return entry.repTip end, repKey .. "Size", Choices(ns.Core.RepSlots, REP_TIPS), REP_GROUP)
         grid.sides[#grid.sides + 1] = xpSide
         grid.sides[#grid.sides + 1] = repSide
