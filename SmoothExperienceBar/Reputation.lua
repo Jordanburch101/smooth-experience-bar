@@ -10,9 +10,7 @@ local ANIM, Secret, FormatNumber, Round1 = B.anim, B.Secret, B.FormatNumber, B.R
 
 local db = B.DB() -- the defaults until the saved settings load
 
--- Off to start with: the game's reputation bar stays as it is until the player turns this on.
 local D = B.defaults
-D.repBar = false
 D.repTheme = Themes.standing
 D.repLeft = "name"
 D.repCentre = "value"
@@ -22,6 +20,9 @@ D.repCentreSize = 100
 D.repRightSize = 100
 D.repTooltip = true
 -- What the separate bar tracks: "xp", "rep", or "auto" (experience, then reputation at max level).
+-- "auto" is disabled for logical consistency with the settings menu: It's just not offered as an option now.
+-- It's still intact, and older saves holding it still function as auto
+-- until Track Reputation or the click shortcut changes it.
 D.separateTracks = "xp"
 local TRACKS = { xp = true, rep = true, auto = true }
 
@@ -328,6 +329,8 @@ local function RenderTexts(force)
             end
         end
     end
+    -- TextLayout.lua draws the separate bar's texts over the above.
+    if barView and ns.TextLayout then ns.TextLayout.Refresh() end
 end
 
 -- The separate bar's lines around it while it tracks reputation, in the places and under the
@@ -367,7 +370,7 @@ local function Stats(f)
 end
 
 local function RenderStats()
-    if not barView then return end
+    if not barView or ns.TextLayout then return end -- with TextLayout.lua, it draws these lines
     local f = T
     for line, setting in pairs(AROUND) do
         local shown = db[setting] and f ~= nil
@@ -414,11 +417,11 @@ end
 -- The separate bar tracks reputation: set to, or set to at max level and there.
 local function SeparateTracksRep()
     local mode = db.separateTracks
-    return db.bars ~= "default" and (mode == "rep" or (mode == "auto" and B.Maxed()))
+    return db.standaloneBar and (mode == "rep" or (mode == "auto" and B.Maxed()))
 end
 
 local function RepWanted()
-    return db.repBar or SeparateTracksRep()
+    return db.defaultBars or SeparateTracksRep()
 end
 
 local function SetWatching(on)
@@ -622,13 +625,12 @@ local function Hex(c)
 end
 
 -- The tooltip of either reputation bar: the faction and standing, then this session, as the
--- experience bar's tooltip has them. Above the game's bar, below the separate one (it starts at the
--- top of the screen).
+-- experience bar's tooltip has them. Above the game's bar, at the mouse cursor on the separate one.
 local function ShowTooltip(frame)
     local f = T
     if not (db.repTooltip and f) then return end
     local st = Stats(f)
-    GameTooltip:SetOwner(frame, frame == B.main.frame and "ANCHOR_BOTTOM" or "ANCHOR_TOP")
+    GameTooltip:SetOwner(frame, frame == B.main.frame and "ANCHOR_CURSOR_LEFT" or "ANCHOR_TOP")
     GameTooltip:AddLine(f.name, 1, 1, 1)
     B.TooltipRow("Standing", "|cFF" .. Hex(Themes.StandingColor(f.color)) .. f.label .. "|r")
     if not f.capped then
@@ -649,6 +651,7 @@ local function ShowTooltip(frame)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Right-click for settings", 0.62, 0.62, 0.62)
+    if ns.RepToggle then ns.RepToggle.AddHint(frame) end
     GameTooltip:Show()
 end
 
@@ -702,13 +705,13 @@ local function Unskin()
 end
 
 local function OnGameBarShown()
-    if db.repBar then ApplySkin() end
+    if db.defaultBars then ApplySkin() end
 end
 
 -- Runs on login, when the setting or the watched faction changes, when the game shows its bar and
 -- every second while it is on, so the view follows the game moving or resizing its bar.
 function ApplySkin()
-    if not db.repBar then
+    if not db.defaultBars then
         Unskin()
         return
     end
@@ -723,7 +726,7 @@ function ApplySkin()
     local moved = t ~= target or f ~= fill
     if moved then
         B.MuteGameTexts(gameTexts, false)
-        gameTexts.list = B.FindGameTexts(t)
+        gameTexts.list = B.FindGameTexts(t, v.frame)
         target, fill = t, f
         B.AttachView(v, t, f)
         v.frame:Show()
@@ -731,7 +734,6 @@ function ApplySkin()
     if w ~= v.width or h ~= v.height then v.frame:SetSize(w, h) end
     -- Above the action bars, the bar's ends are under the game's end caps.
     B.FitTextToCaps(v, f)
-    B.MirrorBubbles(v, t)
     B.MuteGameTexts(gameTexts, HidesGameText())
     if moved then
         R.ready = false
@@ -757,7 +759,8 @@ local function ApplySeparate()
     if want and not barView then
         barView = B.main
         B.SetSeparateOwner(separateOwner)
-        barView.sizeKeys = SIZE_KEYS
+        -- With TextLayout.lua the separate bar's text sizes are its own, as when it tracks experience.
+        if not ns.TextLayout then barView.sizeKeys = SIZE_KEYS end
         for _, line in pairs(SLOT_LINES) do barView[line]:SetText("") end
         B.ApplyTextSize(barView)
         UpdateDrawn()
@@ -765,10 +768,12 @@ local function ApplySeparate()
         R.ready = false
         Refresh()
         B.ShowViews()
+        if ns.TextLayout then ns.TextLayout.Refresh() end
     elseif not want and barView then
         barView = nil
         UpdateDrawn()
         B.SetSeparateOwner(nil)
+        if ns.TextLayout then ns.TextLayout.Refresh() end
     end
 end
 
@@ -823,20 +828,21 @@ local WATCH_HINT = "The reputation bar shows while you watch a faction: tick Sho
     .. "in the Reputation panel."
 
 local apply = B.settingApply
-apply.repBar = function()
-    B.ApplyBlizzardBar()
+local applyDefaultBars = apply.defaultBars
+apply.defaultBars = function()
+    applyDefaultBars()
     ApplySkin()
     Refresh()
-    if db.repBar and Watched() == nil then B.Print(WATCH_HINT) end
+    if db.defaultBars and Watched() == nil then B.Print(WATCH_HINT) end
 end
 apply.separateTracks = function()
     ApplySeparate()
     if SeparateTracksRep() and Watched() == nil then B.Print(WATCH_HINT) end
 end
--- Showing only the game's experience bar gives the separate bar back.
-local applyBars = apply.bars
-apply.bars = function()
-    applyBars()
+-- Turning the Standalone Bar off gives it back.
+local applyStandalone = apply.standaloneBar
+apply.standaloneBar = function()
+    applyStandalone()
     ApplySeparate()
 end
 apply.repTheme = function()
@@ -910,6 +916,34 @@ end
 -- it tracks reputation (set to, or set to at max level and there).
 function Core.RepShowing()
     return RepWanted()
+end
+
+-- For TextLayout.lua: the separate bar is tracking reputation now.
+function Core.StandaloneRepActive()
+    return barView ~= nil
+end
+
+-- For TextLayout.lua: what each of its reputation choices shows now, nil without a faction. The slot choices are the
+-- reputation bar's own (Gained This Session in the wording the lines around the bar had); the rest are the lines that
+-- were around the bar.
+function Core.StandaloneRepTexts()
+    local f, s, value, span, capped = Shown()
+    if not f then return nil end
+    local texts = {}
+    for key, text in pairs(SLOT_TEXT) do
+        if key ~= "session" then texts[key] = text(f, s, value, span, capped) end
+    end
+    local st = Stats(f)
+    texts.gained = "Gained this session: " .. st.gained
+    texts.sessionTime = "Time this session: " .. st.session
+    if f.capped then
+        texts.nextTime, texts.toExalted = "", ""
+    else
+        texts.nextTime = string.format("%s in: %s (%s Rep/Hour)", st.nextName or "Next", st.toNext, st.hourly)
+        local toExalted = ToExalted(f)
+        texts.toExalted = toExalted and ("To " .. StandingName(MAX_REACTION) .. ": " .. FormatNumber(toExalted)) or ""
+    end
+    return texts
 end
 
 -- /seb test rep and /seb test standing; /seb test off ends these previews too.
