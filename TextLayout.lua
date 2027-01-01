@@ -414,12 +414,12 @@ local function ModWheel(frame, onStep)
     end)
 end
 
-local ARROW_W, ARROW_H = 18, 12 -- the game's standard scroll arrows, shrunk so the pair stacks inside one row
-local BOX_W = 40
+local ARROW_W, ARROW_H = 18, 16 -- the game's standard scroll arrows, shrunk so the pair stacks inside one row
+local BOX_W = 32
 local HOLD_DELAY, HOLD_RATE = 0.4, 0.06
 local STEPPER_W = ARROW_W + 4 + BOX_W + 4 + 14 -- arrows, box, unit: what a stepper takes in a row
 
--- Up and down arrows stacked, an edit box beside them and a unit after it. Click: one step. Hold: repeats. Shift
+-- Up and down arrows stacked, an edit box beside them and the unit label after it. Click: one step. Hold: repeats. Shift
 -- takes bigger steps, the mouse wheel over the box steps too, and any whole number can be typed (within min and max).
 -- c: get, set, min, max, step, shift, unit, tipTitle, tipText, width (of the box; optional).
 local function Stepper(parent, c)
@@ -504,8 +504,8 @@ local function Stepper(parent, c)
     local stepper = { Sync = Sync, up = up, down = down, box = box, unit = unit }
     -- x from the row's left edge to the arrows' left edge; the pair is centered on the row's middle line.
     function stepper.Place(row, x)
-        up:SetPoint("BOTTOMLEFT", row, "LEFT", x, 0)
-        down:SetPoint("TOPLEFT", row, "LEFT", x, 0)
+        up:SetPoint("BOTTOMLEFT", row, "LEFT", x, 5)
+        down:SetPoint("TOPLEFT", row, "LEFT", x, 5)
         box:SetPoint("LEFT", row, "LEFT", x + ARROW_W + 8, 0)
         unit:SetPoint("LEFT", box, "RIGHT", 2, 0)
     end
@@ -616,7 +616,7 @@ end
 -- A small button that steps through the alignments: L, C, R.
 local function AlignButton(parent, Get, Set)
     local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    button:SetSize(30, 22)
+    button:SetSize(28, 23)
     button.Sync = function()
         local v = Get()
         button:SetText(v == "left" and "L" or v == "right" and "R" or "C")
@@ -630,8 +630,8 @@ local function AlignButton(parent, Get, Set)
         end
         button.Sync()
     end)
-    Tip(button, "Text Alignment", "Click to cycle the 3 alignments: Left, Centered, or Right. \n\nWhich part of "
-        .. "the text to anchor to.")
+    Tip(button, "Text Alignment", "Which part of "
+        .. "the text to anchor to.\n\nClick to cycle the 3 alignments: Left, Centered, or Right.")
     button.Sync()
     return button
 end
@@ -656,12 +656,11 @@ local function XControl(h, f, boxRow, line, xKey, xSetting)
 
     local box = CreateFrame("EditBox", nil, boxRow, "InputBoxTemplate")
     box:SetSize(40, 20)
-    box:SetPoint("LEFT", boxRow, "LEFT", 0, 0)
+    box:SetPoint("LEFT", boxRow, "LEFT", 80, 0)
     box:SetAutoFocus(false)
     box:SetJustifyH("CENTER")
     box:SetMaxLetters(6)
-    local label = Caption(boxRow, "X Pos.", "BOTTOM", box, "TOP", 6)
-    label:Hide() -- TESTING
+    local label = Caption(boxRow, "X Pos.", "BOTTOM", box, "TOP", 4)
 	slider:SetWidth(KIT_W)
     slider:SetPoint("LEFT", f, "LEFT", 0, 0)
 
@@ -737,7 +736,7 @@ local function XControl(h, f, boxRow, line, xKey, xSetting)
         SetEnabled(enabled)
     end
 
-    local BEYOND = "Type a value or Ctrl/Shift+Scroll on the box to go beyond the slider's range."
+    local BEYOND = "Go beyond the slider's range by typing a value or scrolling with Ctrl/Shift over the box."
     ShowSliderTip = function()
         GameTooltip:SetOwner(target, "ANCHOR_TOP")
         GameTooltip:AddLine(("X Position: %d"):format(Pixels()), 1, 1, 1)
@@ -793,10 +792,10 @@ end
 -- One kit for each of the Standalone bar's text anchors (Options.lua's TextRow calls this first and
 -- stops if it returns true). The XP or Reputation choice shows, whichever the bar tracks now; with none chosen the
 -- rest of the kit is greyed out:
---   [Size ^v]  [XP or Reputation text v]
---     Size    X Pos.   Align   Y Pos.
---   [X pixels]        [Align]  [Y ^v]
+--     Size      X Pos.      Y Pos.
+--   [Size ^v]  [X pixels]  [Y ^v]
 --   <----------- slider ----------->
+--   [Align]  [XP or Reputation text v]
 function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
     local line = BY_SIZE_KEY[sizeKey]
     if not line then return false end
@@ -839,20 +838,20 @@ function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
     end
 
     -- Two dropdowns in the same place, one for each choice; which one is shown is what the bar is tracking.
-    local xpDD = ChoiceDropdown(KR2, KIT_W - 43, XP_OPTIONS, function() return db[xpKey] end,
+    local xpDD = ChoiceDropdown(KR3, KIT_W - 30, XP_OPTIONS, function() return db[xpKey] end,
         function(value) Pick("Xp", xpSetting, value) end)
-    local repDD = ChoiceDropdown(KR2, KIT_W, REP_OPTIONS, function() return db[repKey] end,
+    local repDD = ChoiceDropdown(KR3, KIT_W - 30, REP_OPTIONS, function() return db[repKey] end,
         function(value) Pick("Rep", repSetting, value) end)
     for _, d in ipairs({ xpDD, repDD }) do
         TintDropdown(d, UI_TINT1)
-        d:SetPoint("LEFT", KR2, "LEFT", 43, 0)
+        d:SetPoint("LEFT", KR3, "LEFT", 30, 0)
     end
     Tip(xpDD, "XP Text", "Select XP stats to display, or " .. EMPTY .. " to hide text at this position. "
         .. "\n\n(Track reputation on the bar to edit reputation stats instead.)")
     Tip(repDD, "Reputation Text", "Select Rep stats to display while tracking reputation, or " .. EMPTY
         .. " to hide text at this position. \n\n(You can't edit XP stats while the bar shows reputation.)")
 
-    local SyncX, EnableX = XControl(h, KR3, KR2, line, xKey, xSetting)
+    local SyncX, EnableX = XControl(h, KR2, KR1, line, xKey, xSetting)
     local size = Stepper(KR1, {
         get = function() return tonumber(db[sizeKey]) or 100 end,
         set = function(n) sizeSetting:SetValue(n) end,
@@ -863,21 +862,22 @@ function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
     size.Place(KR1, 0)
     local sizeLabel = Caption(KR1, "Size", "BOTTOM", size.box, "TOP", 4)
 
-    local align = AlignButton(KR1, function() return db[alignKey] end,
+    local align = AlignButton(KR3, function() return db[alignKey] end,
         function(value) alignSetting:SetValue(value) end)
-    align:SetPoint("LEFT", KR1, "LEFT", KIT_W - 115, 0)
-    local alignLabel = Caption(KR1, "Align", "BOTTOM", align, "TOP", 3)
+    align:SetPoint("LEFT", KR3, "LEFT", 0, 0)
+    local alignLabel = Caption(KR3, "Align", "BOTTOM", align, "TOP", 3)
+    alignLabel:Hide() -- would overlap the slider above
 
     local from = place == "top" and "the bar's top edge. " or place == "bottom" and "the bar's bottom edge. "
         or "the middle of the bar. "
     local height = Stepper(KR1, {
         get = function() return tonumber(db[yKey]) or 0 end,
         set = function(n) ySetting:SetValue(n) end,
-        min = -99, max = 99, step = 1, shift = 10, unit = "px", width = 30, -- fits "-99"
+        min = -99, max = 99, step = 1, shift = 10, unit = "px", width = 28, -- fits "-99"
         tipTitle = "Y Offset", tipText = "Vertical position of the text, relative to " .. from
-            .. "+Up, -Down. \n\nType a #, Click/Hold the arrows, or Ctrl/Shift+Scroll on the #box.",
+            .. "(+Up, -Down). \n\nType a #, Click/Hold the arrows, or Ctrl/Shift+Scroll on the #box.",
     })
-    height.Place(KR1, KIT_W - 82)
+    height.Place(KR1, KIT_W - 72)
     local yLabel = Caption(KR1, "Y Pos.", "BOTTOM", height.box, "TOP", 4)
 
     local function SyncActive()
@@ -902,8 +902,8 @@ function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
     local function Refresh()
         for _, d in ipairs({ xpDD, repDD }) do -- put back each time the page opens, as before
             d:ClearAllPoints()
-            d:SetPoint("LEFT", KR2, "LEFT", 43, 0)
-            d:SetWidth(KIT_W - 43)
+            d:SetPoint("LEFT", KR3, "LEFT", 30, 0)
+            d:SetWidth(KIT_W - 30)
         end
         SyncMode()
         SyncX()
