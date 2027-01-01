@@ -47,10 +47,10 @@ for _, line in ipairs(LINES) do BY_SIZE_KEY[line[2]], BY_NAME[line[1]] = line, l
 local X_RANGE = { { -1, 0 }, { -0.5, 0.5 }, { 0, 1 } }
 -- Extend the range of the text anchor's x position, to reach slightly beyond the ends of the bar - unless dragging the slider.
 local X_MAX = 105
-local EMPTY = "\226\128\148" -- a long dash: the label when nothing is selected to display. Distinct at a glance without words/letters.
+local EMPTY = ns.EMPTY -- the label when nothing is selected to display. Distinct at a glance without words/letters.
 
 -- What the text anchors show: key, name. The XP ones are the Standalone bar's own lines; the Reputation ones are the
--- reputation bar's Left/Centre/Right choices plus the lines that were around the bar (the last three).
+-- reputation bar's Left/Centre/Right choices plus the lines that were around the bar.
 local XP_OPTIONS = { -- value, label, and the menu entry's tool-tip
     { "none", EMPTY, "Don't display text here." },
     { "level", "Level", "Display your current level." },
@@ -324,9 +324,13 @@ local function Tip(frame, title, text)
 end
 TA.Tip = Tip -- Options.lua's buttons and profile dropdown use it too
 
+-- The text colour of a choice another dropdown already shows.
+local TAKEN_COLOR = "ffffd100" -- gold
+
 -- A dropdown of ours: the game's own menu button where there is one, otherwise a button that steps through the
 -- choices. options: { { value, label }, ... }.
-local function ChoiceDropdown(parent, width, choices, Get, Set)
+-- Taken(value), if given, says whether another dropdown holds that choice; its row is then coloured.
+local function ChoiceDropdown(parent, width, choices, Get, Set, Taken)
     local function Options() -- choices is a list, or a function that gives the list for now
         return type(choices) == "function" and choices() or choices
     end
@@ -347,6 +351,15 @@ local function ChoiceDropdown(parent, width, choices, Get, Set)
         dd:SetupMenu(function(_, root)
             for _, o in ipairs(Options()) do
                 local entry = root:CreateHighlightRadio(o[2], function() return Get() == o[1] end, function() Set(o[1]) end)
+                -- Runs as each row is drawn, so the colour is current every time the menu opens.
+                if Taken and entry.AddInitializer then
+                    entry:AddInitializer(function(row)
+                        -- A colour code inside the text, so the menu's hover colours cannot undo it.
+                        if row.Text and Get() ~= o[1] and Taken(o[1]) then
+                            row.Text:SetText("|c" .. TAKEN_COLOR .. o[2] .. "|r")
+                        end
+                    end)
+                end
                 if o[3] and entry.SetTooltip then
                     entry:SetTooltip(function(tooltip)
                         GameTooltip_SetTitle(tooltip, o[2])
@@ -378,6 +391,30 @@ local function ChoiceDropdown(parent, width, choices, Get, Set)
     return button
 end
 
+-- Dropdowns that share choices form a group: keys lists their settings, own is the one being used.
+-- Whether another dropdown in the group holds value. The empty choice is never taken.
+local function IsTaken(h, keys, own, value)
+    if value == "none" then return false end
+    for _, key in ipairs(keys) do
+        if key ~= own and h.db[key] == value and h.registered[key] then return true end
+    end
+    return false
+end
+
+-- A choice another dropdown already shows swaps places with this one's. The empty choice may repeat, so
+-- choosing it changes no other dropdown. Only a click swaps; copying or resetting settings does not.
+local function SwapPick(h, keys, own, setting, value)
+    local old = h.db[own]
+    if value ~= "none" and value ~= old then
+        for _, key in ipairs(keys) do
+            if key ~= own and h.db[key] == value and h.registered[key] then
+                h.registered[key]:SetValue(old)
+            end
+        end
+    end
+    setting:SetValue(value)
+end
+
 -- Text sizes step by 10%: a font's size is a whole number, so smaller steps often change nothing.
 local SIZE_STEP = 10
 
@@ -403,7 +440,6 @@ modifierWatcher:SetScript("OnEvent", function()
 end)
 local function ModWheel(frame, onStep)
     wheelFrames[frame] = true
-    frame:EnableMouseWheel((IsControlKeyDown() or IsShiftKeyDown()) and true or false)
     frame:SetScript("OnMouseWheel", function(_, delta)
         local direction = delta > 0 and 1 or -1
         if IsShiftKeyDown() then
@@ -412,6 +448,8 @@ local function ModWheel(frame, onStep)
             onStep(direction, 1)
         end
     end)
+    -- Must come after SetScript to avoid scrollwheel hijacking, which switches wheel input on by itself.
+    frame:EnableMouseWheel((IsControlKeyDown() or IsShiftKeyDown()) and true or false)
 end
 
 local ARROW_W, ARROW_H = 18, 16 -- the game's standard scroll arrows, shrunk so the pair stacks inside one row
@@ -821,27 +859,20 @@ function TA.TextRow(h, _showKey, title, _tooltip, sizeKey)
     end
     local KR1, KR2, KR3 = Line(1.25), Line(2.36), Line(3.4)
 
-    -- A stat another kit already shows swaps places with this kit's. The empty choice may repeat, so choosing
-    -- it changes no other kit. Only a click here swaps; copying or resetting settings does not.
-    local function Pick(suffix, setting, value)
-        local key = name .. suffix
-        local old = db[key]
-        if value ~= "none" and value ~= old then
-            for _, other in ipairs(LINES) do
-                local otherKey = other[1] .. suffix
-                if otherKey ~= key and db[otherKey] == value and h.registered[otherKey] then
-                    h.registered[otherKey]:SetValue(old)
-                end
-            end
-        end
-        setting:SetValue(value)
+    -- The same setting on every kit: one group for XP stats, one for reputation.
+    local xpKeys, repKeys = {}, {}
+    for _, other in ipairs(LINES) do
+        xpKeys[#xpKeys + 1] = other[1] .. "Xp"
+        repKeys[#repKeys + 1] = other[1] .. "Rep"
     end
 
     -- Two dropdowns in the same place, one for each choice; which one is shown is what the bar is tracking.
     local xpDD = ChoiceDropdown(KR3, KIT_W - 30, XP_OPTIONS, function() return db[xpKey] end,
-        function(value) Pick("Xp", xpSetting, value) end)
+        function(value) SwapPick(h, xpKeys, xpKey, xpSetting, value) end,
+        function(value) return IsTaken(h, xpKeys, xpKey, value) end)
     local repDD = ChoiceDropdown(KR3, KIT_W - 30, REP_OPTIONS, function() return db[repKey] end,
-        function(value) Pick("Rep", repSetting, value) end)
+        function(value) SwapPick(h, repKeys, repKey, repSetting, value) end,
+        function(value) return IsTaken(h, repKeys, repKey, value) end)
     for _, d in ipairs({ xpDD, repDD }) do
         TintDropdown(d, UI_TINT1)
         d:SetPoint("LEFT", KR3, "LEFT", 30, 0)
@@ -947,6 +978,9 @@ local SLOT_ROWS = {
     defaultRight = { 3, "repRight", "Right" },
 }
 local REP_ROWS = { repLeft = "defaultLeft", repCentre = "defaultCentre", repRight = "defaultRight" }
+-- The default bars' two swap groups.
+local XP_GROUP = { "defaultLeft", "defaultCentre", "defaultRight" }
+local REP_GROUP = { "repLeft", "repCentre", "repRight" }
 
 local slotRows = {}
 local grid -- the grid's frames, made with the first column
@@ -1057,13 +1091,14 @@ local function SizeSlider(h, parent, x, sizeKey, sizeSetting, title)
 end
 
 -- One bar's half of a column: its text dropdown and its size slider. tip: a function giving the tooltip, as it is filled in later.
-local function SlotSide(h, textRow, sizeRow, column, key, name, tip, sizeKey, choices)
+local function SlotSide(h, textRow, sizeRow, column, key, name, tip, sizeKey, choices, group)
     local db = h.db
     local setting = h.Register(key, name)
     local sizeSetting = h.Register(sizeKey, name .. " Size")
     local x = ColumnX(column)
     local dd = ChoiceDropdown(textRow, DB_COL_W, choices, function() return db[key] end,
-        function(value) setting:SetValue(value) end)
+        function(value) SwapPick(h, group, key, setting, value) end,
+        function(value) return IsTaken(h, group, key, value) end)
     TintDropdown(dd, UI_TINT1)
     local function Place()
         dd:ClearAllPoints()
@@ -1122,9 +1157,9 @@ function TA.SlotRow(h, key, name, tooltip, sizeKey)
             end
         end
         local xpSide = SlotSide(h, grid.xpText, grid.xpSize, column, key, "Experience Bar " .. title .. " Text",
-            function() return entry.xpTip end, sizeKey, Choices(ns.Core.SkinSlots, XP_TIPS))
+            function() return entry.xpTip end, sizeKey, Choices(ns.Core.SkinSlots, XP_TIPS), XP_GROUP)
         local repSide = SlotSide(h, grid.repText, grid.repSize, column, repKey, "Reputation Bar " .. title .. " Text",
-            function() return entry.repTip end, repKey .. "Size", Choices(ns.Core.RepSlots, REP_TIPS))
+            function() return entry.repTip end, repKey .. "Size", Choices(ns.Core.RepSlots, REP_TIPS), REP_GROUP)
         grid.sides[#grid.sides + 1] = xpSide
         grid.sides[#grid.sides + 1] = repSide
         slotRows[key] = entry
